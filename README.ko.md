@@ -1,8 +1,18 @@
-# elasticSA
+# elasticSA: Elasticsearch 9.x 검색 데모와 실습
 
-Elasticsearch 9.x **벡터 검색**, **하이브리드 검색**, **Observability**를 Solutions Architecture(SA) 업무에 바로 쓸 수 있게 모은 자료입니다. 라이브 데모, Jupyter 핸즈온, 엔터프라이즈 검색 PoV 앱이 포함되어 있습니다.
+[English](README.md) · 한국어
 
-English: [README.md](README.md)
+**같은 데이터에서 lexical, vector, hybrid 검색 결과를 나란히 비교하고, 요청 하나가 브라우저에서
+Elasticsearch까지 가는 과정을 APM으로 따라갑니다.**
+
+## 해결하려는 문제
+
+RAG와 검색 프로젝트에서 시간이 가장 많이 드는 곳은 모델보다 retrieval입니다. 어떻게 chunking할지,
+text와 vector 가중치를 어떻게 줄지, rerank를 할지 같은 판단입니다. 이런 판단은 슬라이드로 설명하기
+어렵고, 같은 검색어에 결과 목록 세 개를 한 화면에 띄우면 훨씬 쉽게 보입니다.
+
+이 저장소에는 그때 쓰는 데모와 Jupyter 실습, 그리고 Agent Builder 대화 패널과 APM tracing이 붙은
+엔터프라이즈 검색 PoV 앱이 있습니다.
 
 ---
 
