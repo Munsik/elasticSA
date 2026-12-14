@@ -1,8 +1,18 @@
-# elasticSA
+# elasticSA: search demos and labs for Elasticsearch 9.x
 
-Elasticsearch 9.x **vector search**, **hybrid search**, and **observability** materials for Solutions Architecture (SA) work: live demos, Jupyter hands-on labs, and a full-stack enterprise search PoV.
+English · [한국어](README.ko.md)
 
-한국어: [README.ko.md](README.ko.md)
+**See lexical, vector and hybrid search side by side on the same corpus, then follow one request from
+the browser to Elasticsearch in APM.**
+
+## The problem
+
+Most RAG and search projects spend their time on retrieval, not on the model: how to chunk, how to
+weight text against vectors, whether to rerank. Those choices are hard to explain on slides. They are
+easier to see on one screen with the same query and three result lists.
+
+This repo collects the demos and Jupyter labs I use for that, plus a full-stack enterprise search PoV
+with an Agent Builder chat panel and APM tracing.
 
 ---
 
