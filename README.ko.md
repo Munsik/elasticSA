@@ -1,4 +1,4 @@
-# elasticSA: Elasticsearch 9.x 검색 데모와 실습
+# es-hybrid-search-lab: Elasticsearch 9.x 검색 데모와 실습
 
 [English](README.md) · 한국어
 
@@ -32,7 +32,7 @@ text와 vector 가중치를 어떻게 줄지, rerank를 할지 같은 판단입�
 ## 저장소 구조
 
 ```
-elasticSA/
+es-hybrid-search-lab/
 ├── search-demo/          # 하이브리드 검색 + APM + Agent Builder 웹앱
 ├── vector_demo/          # 셋업 + 라이브 데모 노트북 (KLUE 한국어 뉴스)
 ├── hands_on/             # 교육 / PoC 노트북

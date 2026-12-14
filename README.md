@@ -1,4 +1,4 @@
-# elasticSA: search demos and labs for Elasticsearch 9.x
+# es-hybrid-search-lab: search demos and labs for Elasticsearch 9.x
 
 English · [한국어](README.ko.md)
 
@@ -32,7 +32,7 @@ Target stack: **Elasticsearch / Kibana 9.x** on Elastic Cloud (ECH), with Elasti
 ## Repository layout
 
 ```
-elasticSA/
+es-hybrid-search-lab/
 ├── search-demo/          # Hybrid search + APM + Agent Builder web app
 ├── vector_demo/          # Setup + live-demo notebooks (KLUE Korean news)
 ├── hands_on/             # Education / PoC notebooks
