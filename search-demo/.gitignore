@@ -17,3 +17,7 @@ npm-debug.log*
 
 # OS
 .DS_Store
+
+# Runtime and backup files
+.pids/
+*.bak*
