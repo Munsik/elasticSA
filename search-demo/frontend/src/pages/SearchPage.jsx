@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Search, Zap, Database, Brain, Send, X, MessageSquare, ChevronDown, BarChart3, Star, Bug, AlertTriangle, CheckCircle } from 'lucide-react';
 import { apm } from '@elastic/apm-rum';
+import { HybridControls, Experiment } from '../HybridLab';
+import { defaults, record, snapshot } from '../experiment';
 import ReactMarkdown from 'react-markdown';
 import { search, sendAnalyticsBatch, sendAnalyticsEvent } from '../api/search';
 
@@ -59,7 +61,7 @@ const SEARCH_MODES = [
   {
     id:          'hybrid',
     label:       'Hybrid',
-    description: 'BM25 + Semantic + RERANK',
+    description: 'BM25 + Semantic',
     icon:        Zap,
     color:       'blue',
     bgActive:    'bg-blue-600 text-white border-blue-600',
@@ -310,7 +312,7 @@ function CompareView({ lexical, vector, hybrid, lastQuery }) {
     },
     {
       key:        'hybrid',
-      label:      'Hybrid (FORK+FUSE+RERANK)',
+      label:      'Hybrid',
       hits:       hybrid,
       maxScore:   maxHyb,
       labelColor: 'text-blue-700',
@@ -340,7 +342,7 @@ function CompareView({ lexical, vector, hybrid, lastQuery }) {
       )}
 
       {/* 3컬럼 */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid md:grid-cols-3 gap-4">
         {columns.map((col) => (
           <div key={col.key}>
             <div className={`flex items-center justify-between px-3 py-2 rounded-lg border mb-2 ${col.headerBg}`}>
@@ -807,6 +809,8 @@ export default function SearchPage() {
   const [facets,         setFacets]         = useState(null);
   const [loading,        setLoading]        = useState(false);
   const [error,          setError]          = useState(null);
+  const [tuning, setTuning] = useState(defaults);
+  const [experiment, setExperiment] = useState(null);
   const [analyticsWarning, setAnalyticsWarning] = useState(false);
   useEffect(() => {
     const warn = () => setAnalyticsWarning(true);
@@ -823,7 +827,7 @@ export default function SearchPage() {
 
   // ── 실제 검색 로직 ──────────────────────────────────────────────────────────
   const doSearch = async (q, type) => {
-    if (!q.trim()) return;
+    if (!q.trim() || loading) return;
     setLoading(true);
     setError(null);
     setAnalyticsWarning(false);
@@ -840,7 +844,7 @@ export default function SearchPage() {
         const [lex, vec, hyb] = await Promise.all([
           search(q, 'lexical', 'enterprise-knowledge', COMPARE_SIZE),
           search(q, 'vector',  'enterprise-knowledge', COMPARE_SIZE),
-          search(q, 'hybrid',  'enterprise-knowledge', COMPARE_SIZE),
+          search(q, 'hybrid', 'enterprise-knowledge', COMPARE_SIZE, tuning),
         ]);
 
         const sid = getSessionId();
@@ -852,6 +856,7 @@ export default function SearchPage() {
           },
         })));
 
+        setExperiment(prev => record(prev, snapshot(q, COMPARE_SIZE, hyb)));
         setCompareResults({ lexical: lex.hits, vector: vec.hits, hybrid: hyb.hits });
         tx?.addLabels({
           lex_count: lex.hits.length,
@@ -872,7 +877,8 @@ export default function SearchPage() {
     const tx = apm.startTransaction(`Search:${type}`, 'user-interaction');
     tx?.addLabels({ search_type: type, query: q.slice(0, 100) });
     try {
-      const data = await search(q, type, 'enterprise-knowledge', 10);
+      const data = await search(q, type, 'enterprise-knowledge', 10, type === 'hybrid' ? tuning : {});
+      if (type === 'hybrid') setExperiment(prev => record(prev, snapshot(q, 10, data)));
       setResults(data);
       setFacets(data.facets ?? null);
       tx?.addLabels({ result_count: data.hits?.length ?? 0, took_ms: data.took ?? 0 });
@@ -905,6 +911,7 @@ export default function SearchPage() {
   };
 
   const handleSuggestionClick = (suggestion) => {
+    if (loading) return;
     setQuery(suggestion);
     doSearch(suggestion, searchType);
   };
@@ -917,13 +924,13 @@ export default function SearchPage() {
 
         {/* ── 헤더 ── */}
         <div className="relative text-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 mb-1">
+          <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-1 sm:px-28">
             Enterprise Knowledge Search
           </h1>
           <p className="text-gray-500 text-sm">
-            Elastic Hybrid Search Demo · BM25 + Jina v5 Semantic + RERANK
+            Elastic Hybrid Search Demo · BM25 + Jina v5 Semantic
           </p>
-          <div className="absolute top-0 right-0">
+          <div className="mt-3 sm:mt-0 sm:absolute sm:top-0 sm:right-0">
             <ErrorTestPanel />
           </div>
         </div>
@@ -935,7 +942,7 @@ export default function SearchPage() {
           <div className="flex-1 min-w-0">
             <form onSubmit={handleSearch} className="mb-4">
               <div className="flex gap-2 mb-3">
-                <div className="relative flex-1">
+                <div className="relative flex-1 min-w-0">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
                   <input
                     type="text"
@@ -961,6 +968,7 @@ export default function SearchPage() {
                   const active = searchType === mode.id;
                   return (
                     <button
+                      disabled={loading}
                       key={mode.id}
                       type="button"
                       onClick={() => {
@@ -987,6 +995,12 @@ export default function SearchPage() {
               </div>
             </form>
 
+            {(isCompare || searchType === 'hybrid') && (
+              <HybridControls settings={tuning} change={setTuning} disabled={loading} />
+            )}
+            {experiment && (compareResults || (results && searchType === 'hybrid')) && (
+              <Experiment state={experiment} change={setExperiment} />
+            )}
             {analyticsWarning && (
               <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                 분석 이벤트 저장을 확인하지 못했습니다. 검색 결과는 계속 이용할 수 있습니다.

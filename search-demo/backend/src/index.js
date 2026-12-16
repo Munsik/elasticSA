@@ -108,18 +108,28 @@ app.post('/api/search', async (req, res) => {
   apm.setLabel('search.type', searchType);
   apm.setLabel('search.query', request.query.slice(0, 100));
   try {
-    let result;
+    let result, experiment;
     if (searchType === 'hybrid') {
       const pipeline = hybrid(request);
-      apm.setLabel('search.rerank_window', request.rerankCandidates);
+      apm.setLabel('search.fusion', request.fusion);
+      apm.setLabel('search.rerank_window', request.rerank ? request.rerankCandidates : 0);
+      apm.setLabel('search.branch_candidates', request.branchCandidates);
       apm.setCustomContext({ search_esql_query: pipeline.query });
+      const started = performance.now();
       result = await es.esql.query(pipeline);
+      const { fusion, weights, rankConstant, branchCandidates, rerank, rerankCandidates } = request;
+      experiment = {
+        settings: { fusion, weights, rankConstant, branchCandidates, rerank, rerankCandidates },
+        elapsedMs: Math.round(performance.now() - started),
+        rows: result.values.length,
+        esql: pipeline.query,
+      };
     } else {
       const queryDsl = dsl(request);
       apm.setCustomContext({ search_query_dsl: JSON.stringify(queryDsl, null, 2) });
       result = await es.search(queryDsl);
     }
-    res.json(normalize(result, size));
+    res.json({ ...normalize(result, size), experiment });
   } catch (err) {
     apm.captureError(err);
     res.status(500).json({ error: err.message });

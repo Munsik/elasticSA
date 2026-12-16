@@ -30,3 +30,9 @@ jobs:
       - run: bash -n start.sh && node check-node.mjs
       - run: cd backend && npm ci --no-audit --no-fund && node --test *.test.js
       - run: cd frontend && npm ci --no-audit --no-fund && npm run build
+      - name: Check interactive hybrid controls in Chrome
+        if: matrix.node == 24
+        run: |
+          cd frontend
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node lab-smoke.mjs
