@@ -105,6 +105,8 @@ Seeding is CLI-only. The old `POST /api/seed` endpoint has been removed. Supply 
 
 **Batch benchmark** — select 일괄 벤치마크 to compare BM25, Vector, fixed RRF and tuned Hybrid. Review the [sample judgments](search-demo/frontend/public/benchmark.ko.json) against indexed titles first. Defaults issue 20 sequential searches and may incur inference charges. Inspect paired nDCG, MRR, Recall and browser p50/p95, then export JSON containing queries and titles. [Instructions in Korean](search-demo/README.md#일괄-벤치마크)
 
+**[Automatic tuning and history](search-demo/README.md#자동-탐색과-실험-이력)** compare 6–7 configurations under an optional p95 ceiling. Review nDCG and latency bars, compare five in-tab runs and validate the chosen settings on held-out queries. Preview the request budget offline with `node search-demo/backend/benchmark.mjs --sweep`. Add `--run` only for live queries against the local backend. CI tests weighted fusion on Elasticsearch 9.6.0 with text-only fixtures.
+
 [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 Search modes in the UI: Lexical, Vector, Hybrid, and **3-way compare**. The header also has APM error-simulation buttons for Observability demos.

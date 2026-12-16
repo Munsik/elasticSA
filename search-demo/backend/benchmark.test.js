@@ -87,3 +87,38 @@ test('history displays signed changes only for comparable complete trials',()=>{
   for (const patch of [{k:5},{suite:suite.slice(1,2)},{samples:[]},{repeats:2}])
     assert.deepEqual(changes(trial,{...prior,...patch}),[]);
 });
+
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+test('CLI dry run budgets without a server and rejects half-specified prices',()=>{
+  const cli = (...args)=>spawnSync(process.execPath,[fileURLToPath(new URL('benchmark.mjs',import.meta.url)),...args],{encoding:'utf8'});
+  const result=JSON.parse(cli('--sweep','--semantic-unit','2','--rerank-unit','1').stdout);
+  assert.equal(result.dryRun,true);
+  assert.equal(result.plan.plannedCost,1110);
+  assert.notEqual(cli('--repeat','100').status,0);
+  assert.notEqual(cli('--semantic-unit','1').status,0);
+});
+
+test('CLI live path checks health and exercises all four strategies through fetch',async t=>{
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    if (url.endsWith('/health')) return Response.json({status:'ok',elasticsearch:{version:'fixture'}});
+    const body=JSON.parse(init.body);
+    calls.push(body);
+    return Response.json({hits:suite.find(q=>q.query===body.query).relevant});
+  });
+  const original=process.argv;
+  const listeners=process.listeners('SIGINT');
+  let report;
+  t.mock.method(console,'log',s=>{report=JSON.parse(s);});
+  try {
+    process.argv=['node','benchmark.mjs','--run'];
+    await import('./benchmark.mjs');
+  } finally {
+    process.argv=original;
+    for (const listener of process.listeners('SIGINT')) if (!listeners.includes(listener)) process.off('SIGINT',listener);
+  }
+  assert.equal(calls.length,20);
+  assert.equal(report.summary.length,4);
+  assert.ok(report.summary.every(r=>r.ndcg===1));
+});
