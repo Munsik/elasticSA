@@ -1,10 +1,61 @@
 # Enterprise Knowledge Search Demo
 
+[English](README.en.md) · 한국어
+
 Elastic Stack의 **Hybrid Search**, **Observability**, **Agent Builder**를 하나의 화면에서 통합 시연하는 엔터프라이즈 PoV 애플리케이션입니다.
 
 > **시연 목적**: 동일한 검색어로 Lexical(BM25) / Vector(Semantic) / Hybrid(FORK+FUSE+RERANK) 세 가지 검색 방식의 결과를 실시간으로 비교하고, 그 과정에서 생성되는 APM 트랜잭션·스팬·에러를 Kibana Observability로 추적합니다. AI 어시스턴트(Agent Builder 기반)는 동일 인덱스에 대해 자연어 대화 검색을 제공합니다.
 
 ---
+
+## 처음 실행하는 분을 위한 안내
+
+| 목적 | 시작 위치 | 외부 영향 |
+|---|---|---|
+| 5분 안에 실행량 확인 | 아래 오프라인 명령 | 로컬 예제만 읽습니다. API 키와 서버가 필요 없습니다. |
+| 15분 고객 시연 | [설치 및 실행](#설치-및-실행)과 [시딩](#데이터-시딩)을 끝낸 데모 환경 | 실제 검색과 추론이 발생합니다. 일반 UI 검색은 분석 이벤트를 기록할 수 있습니다. |
+| 검색 품질 검증 | [일괄 벤치마크](#일괄-벤치마크)와 [자동 탐색](#자동-탐색과-실험-이력) | 실행 전 요청량과 비용을 확인하세요. |
+
+### 5분 안에 실행량 확인
+
+Node.js 24 LTS를 권장합니다. 저장소 루트에서 `cd search-demo/backend`로 이동한 뒤 실행하세요. 아래 명령에는 `--run`이 없습니다.
+
+```bash
+node benchmark.mjs
+node benchmark.mjs --sweep --semantic-unit 1 --rerank-unit 0.01
+```
+
+| 기본 예제 5문항, 1회 | 검색 | 의미 검색 포함 | 재정렬 후보 상한 |
+|---|---:|---:|---:|
+| 네 방식 비교 | 20 | 15 | 250 |
+| 자동 탐색 | 30 | 30 | 1,050 |
+
+두 번째 예시의 `plannedCost`는 30 × 1 + 1,050 × 0.01 = **40.5**입니다. 임의의 단가를 사용한 비교용 값입니다. 토큰, 캐시, 실제 후보 수, 색인 시 임베딩 비용은 따로 확인하세요. 시딩의 `--dry-run`은 클러스터 메타데이터를 조회하므로 네트워크 연결이 필요합니다.
+
+### 준비된 환경에서 15분 시연하기
+
+```mermaid
+flowchart TD
+    Q[Query] --> T[Title BM25]
+    Q --> B[Body BM25]
+    Q --> S[Semantic]
+    T --> F[RRF or Linear]
+    B --> F
+    S --> F
+    F --> C[Candidate window]
+    C --> R[Optional reranking]
+    R --> K[Top K]
+```
+
+- **0~5분** · `/api/health`의 `status`가 `ok`인지 확인하세요. 이는 ES 연결만 확인합니다. [예제 질문](frontend/public/benchmark.ko.json)의 VPN 관련 정답 제목이 실제 색인에 있는지 확인하고 세 방식으로 검색합니다. 정확한 제품명과 자연어 표현이 각 결과의 상위 제목에 미친 영향을 설명하세요.
+- **5~10분** · 재정렬을 끄고 RRF와 Linear만 바꿉니다. RRF는 분기별 순위를, Linear는 정규화한 점수를 결합합니다. 결합 방식을 고정한 뒤 재정렬만 켜서 상위 문서가 어떻게 달라지는지 확인하세요. 후보 밖의 문서는 재정렬로 복구할 수 없습니다.
+- **10~15분** · 같은 질문을 일괄 평가하고 품질과 p95를 함께 봅니다. 결과가 나빠진 질문도 하나 열어 원인을 확인하세요. 발표 모드에서도 질문과 결과는 공개되므로 가상 데이터만 사용하세요.
+
+### 결과 해석 예제
+
+정답 두 개 중 하나만 2위에 있고 나머지 하나는 상위 10건 밖이라면 해당 질문의 Recall@10은 0.5, RR은 0.5입니다. 한 질문만 평가했다면 MRR도 0.5입니다. 두 정답의 등급이 모두 2라면 nDCG@10은 약 0.387입니다. 관측한 점수를 이상적인 1·2위 배치의 점수로 나누기 때문입니다.
+
+전략당 5개 측정에서 최근접 순위 p95는 가장 느린 한 건입니다. 이를 운영 SLA로 사용하지 마세요. 탐색에 쓰지 않은 질문으로 재검증하고 색인, 모델, Top K, 반복 수를 기록합니다. 비교 대상이 하나라도 실패한 질문·회차는 집계에서 빠지므로 성공 건수부터 확인하세요.
 
 ## 목차
 
@@ -253,12 +304,24 @@ content (semantic_text)
 
 ### 연결된 클러스터에서 반복 평가
 
-백엔드 디렉터리에서 Node.js 22 이상으로 실행하세요. 기본 모드는 네트워크 요청 없이 예상량만 계산합니다. 실행 모드는 로컬 데모 백엔드의 상태와 Elasticsearch 버전을 확인한 후 실제 검색 API를 호출합니다. 색인된 데이터와 추론 엔드포인트가 필요합니다.
+저장소 루트에서 시작하세요. Node.js 24 LTS를 권장합니다. 기본 모드는 네트워크 요청 없이 예상량만 계산합니다. 실행 모드는 로컬 데모 백엔드의 상태와 Elasticsearch 버전을 확인한 후 실제 검색 API를 호출합니다. 색인된 데이터와 추론 엔드포인트가 필요합니다.
 
 ```bash
 cd search-demo/backend
 node benchmark.mjs --sweep --repeat 2
+```
+
+**실제 요청** · 같은 폴더에서 필요한 한 가지를 선택하세요. 로컬 백엔드는 연결된 클러스터에 검색을 요청합니다. `>`는 기존 파일을 덮어쓰므로 새 파일명을 사용하세요.
+
+기본 비교 20회
+
+```bash
 node benchmark.mjs --run --suite ../frontend/public/benchmark.ko.json > baseline.json
+```
+
+기본 자동 탐색 2회 반복으로 검색 60회
+
+```bash
 node benchmark.mjs --run --sweep --repeat 2 --p95 900 > sweep.json
 ```
 
@@ -454,7 +517,7 @@ FORK (3개 브랜치 병렬)
   → 점수순 50건에서 같은 제목을 제거한 뒤 기본 최대 10건 반환
 ```
 
-**유리한 쿼리**: "신입사원이 첫날 해야 할 일 목록" — 키워드 매칭(FORK 1,2)과 의미론적 탐색(FORK 3)이 서로를 보완하고, RERANK가 최적 순서로 정렬
+**유리한 쿼리**: "신입사원이 첫날 해야 할 일 목록" — 키워드 매칭(FORK 1,2)과 의미론적 탐색(FORK 3)이 서로를 보완하고, RERANK가 후보를 다시 정렬
 
 > **주의**: ES|QL은 `highlight`, `aggregations`를 지원하지 않습니다. Hybrid 모드에서는 하이라이팅과 카테고리 집계가 표시되지 않습니다.
 
@@ -577,11 +640,10 @@ cd es-hybrid-search-lab/search-demo
 
 ### 2. 환경변수 설정
 
-루트 디렉터리에 `.env` 파일을 생성합니다 (아래 [환경변수 설정](#환경변수-설정) 섹션 참조):
+`search-demo/`에 `.env` 파일을 생성합니다 (아래 [환경변수 설정](#환경변수-설정) 섹션 참조):
 
 ```bash
-cp .env.example .env   # .env.example이 있는 경우
-# 또는 직접 생성
+test -e .env || test ! -f .env.example || cp .env.example .env
 vi .env
 ```
 
@@ -732,6 +794,11 @@ Kibana의 API Keys에서 용도별 키를 분리합니다. 각 전용 키가 비
 ```bash
 cd backend
 node seed-data.js --dry-run --count=1000
+```
+
+**실제 색인** · 위에서 확인한 클러스터 UUID, 대상 인덱스, 작업과 건수가 맞을 때만 같은 `backend/` 폴더에서 실행하세요. 쓰기와 임베딩 추론 비용이 발생합니다. 준비된 색인이 있다면 건너뛰세요.
+
+```bash
 node seed-data.js --count=1000
 ```
 
@@ -741,7 +808,7 @@ node seed-data.js --count=1000
 
 > **소요 시간**: semantic_text 필드의 임베딩 생성 때문에 기존 100,000건 기준 약 **20~40분** 소요됩니다 (클러스터 사양 및 Inference API 처리 속도에 따라 다름). 청크 크기는 500건으로 설정되어 있습니다.
 
-**색인 진행 상황 출력 예시**:
+**기본 10만 건 실행 예시** (위 1,000건 실습과 별도):
 ```
 =================================================================
  enterprise-knowledge 인덱스 시딩 (사내 헬프데스크/위키)
@@ -779,7 +846,7 @@ GET _inference/text_embedding/.jina-embeddings-v5-text-small
 ```
 Kibana > Machine Learning > Trained Models > Add trained model
 모델 검색: "jina-reranker" 또는 "cross-encoder"
-배포 ID: my-jina-reranker (seed-data.js 및 index.js와 일치)
+추론 엔드포인트 ID: my-jina-reranker
 ```
 
 배포 후 확인:
@@ -843,7 +910,7 @@ Real User Monitoring (RUM) 섹션:
 | 비밀번호가 만료되어 로그인이 안 돼요 | Lexical | "만료", "비밀번호" 키워드가 문서 제목과 정확히 일치 |
 | 계정 보안을 강화하고 싶어요 | Vector | "MFA", "비밀번호 정책" 등 유사 개념 문서를 의미론적으로 탐색 |
 | 피싱 의심 메일을 받았을 때 대처 방법 | Lexical | "피싱", "이메일", "신고" 키워드 정확 매칭 |
-| 신입사원이 첫날 해야 할 일 목록 | Hybrid | 키워드+시맨틱 FORK → RRF → RERANK가 잡음 없이 온보딩 문서 정확 반환 |
+| 신입사원이 첫날 해야 할 일 목록 | Hybrid | 키워드+시맨틱 FORK → RRF → RERANK 적용 전후의 온보딩 문서 순위 비교 |
 | 연차 남은 일수 확인하고 반차 신청하는 방법 | Lexical | "연차", "반차" 두 키워드가 정확히 매칭되는 HR 문서 동시 반환 |
 | 보안 사고 발생 시 신고 절차와 예방 교육 | 3-way 비교 추천 | 각 방식이 서로 다른 관련 보안 문서를 반환해 차이가 뚜렷함 |
 

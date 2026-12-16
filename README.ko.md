@@ -45,9 +45,11 @@ es-hybrid-search-lab/
 
 ## 1. `search-demo` — 엔터프라이즈 지식 검색 PoV
 
+**처음이라면** [5분 오프라인 확인과 15분 시연](search-demo/README.md#처음-실행하는-분을-위한-안내)부터 시작하세요. 기본 비교는 검색 20회, 자동 탐색은 30회입니다. 9.3 이상을 대상으로 하며 CI는 9.6.0에서 텍스트 분기로 결합 동작을 확인합니다. 실제 모델과 라이선스는 별도 검증이 필요합니다.
+
 같은 한/영 혼합 사내 지식 코퍼스에 대해 **Lexical(BM25)**, **Vector(시맨틱)**, **Hybrid(FORK + FUSE + RERANK)** 결과를 한 화면에서 비교하고, 그 과정에서 생기는 추적을 Kibana Observability로 보냅니다. AI 채팅 패널은 동일 인덱스를 대상으로 Kibana Agent Builder와 대화합니다.
 
-설치, 쿼리 DSL, APM, 시딩 상세: **[`search-demo/README.md`](search-demo/README.md)**.
+[한국어 실습 및 기술 가이드](search-demo/README.md) · [English guide](search-demo/README.en.md)
 
 ### 아키텍처 (요약)
 
@@ -92,6 +94,11 @@ cd ..
 ```bash
 cd backend
 node seed-data.js --dry-run --count=1000
+```
+
+**실제 색인** · 위에서 확인한 클러스터 UUID, 대상 인덱스, 작업과 건수가 맞을 때만 같은 `backend/` 폴더에서 실행하세요. 쓰기와 임베딩 추론 비용이 발생합니다. 준비된 색인이 있다면 건너뛰세요.
+
+```bash
 node seed-data.js --count=1000
 ```
 
@@ -105,7 +112,7 @@ node seed-data.js --count=1000
 
 **[일괄 벤치마크](search-demo/README.md#일괄-벤치마크)**에서 BM25, Vector, 기본 RRF, 조정한 Hybrid의 nDCG·MRR·Recall과 왕복 시간 p50·p95를 비교합니다. 예제의 정답 제목이 색인에 있는지 먼저 확인하세요. 기본 실행은 검색 20회이며 추론 비용이 발생할 수 있습니다.
 
-**[자동 탐색과 실험 이력](search-demo/README.md#자동-탐색과-실험-이력)**에서 가중치와 후보 수 조합을 비교합니다. nDCG와 p95 그래프, 최근 5건의 변화량을 확인하고 별도 질문으로 재검증하세요. `node search-demo/backend/benchmark.mjs --sweep`으로 실행량을 미리 확인할 수 있습니다.
+**[자동 탐색과 실험 이력](search-demo/README.md#자동-탐색과-실험-이력)**에서 가중치와 후보 수 조합을 비교합니다. nDCG와 p95 그래프, 최근 5건의 변화량을 확인하고 별도 질문으로 재검증하세요. `search-demo/backend/`에서 `node benchmark.mjs --sweep`으로 실행량을 미리 확인할 수 있습니다.
 
 **[고객 데모 진행 순서](search-demo/README.md#고객-데모-진행-순서)**에서 한·영 전환, 검색 경로, 순위 변화, 비용 산점도 및 전체 화면 발표 방법을 확인하세요.
 
