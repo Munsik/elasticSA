@@ -18,6 +18,9 @@ PIDS_DIR="$SCRIPT_DIR/.pids"
 LOGS_DIR="$SCRIPT_DIR/.logs"
 TARGET="${1:-all}"
 
+command -v node >/dev/null || { echo "Install Node.js 24 LTS" >&2; exit 1; }
+node "$SCRIPT_DIR/check-node.mjs"
+
 mkdir -p "$PIDS_DIR" "$LOGS_DIR"
 
 # -----------------------------------------------------------------------------

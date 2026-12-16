@@ -72,7 +72,7 @@ Elastic Stack의 **Hybrid Search**, **Observability**, **Agent Builder**를 하�
 | Frontend | Tailwind CSS | 3 | 유틸리티 CSS |
 | Frontend | @elastic/apm-rum | 5 | Real User Monitoring |
 | Frontend | axios | 1 | HTTP 클라이언트 |
-| Backend | Node.js | ≥ 20 | 런타임 (ESM) |
+| Backend | Node.js | 24 LTS 권장 | 런타임 (ESM) |
 | Backend | Express | 4 | HTTP 프레임워크 |
 | Backend | elastic-apm-node | 4 | APM 서버사이드 계측 |
 | Backend | @elastic/elasticsearch | 8 | ES 클라이언트 |
@@ -470,10 +470,10 @@ Backend → SSE 스트림으로 프론트엔드 중계
 
 ### 필수
 
-- **Node.js** ≥ 20 (`node --version`으로 확인)
+- **Node.js** 24 LTS 권장 ([Vite 8](https://vite.dev/blog/announcing-vite8) 기준 20.19 이상 20.x 또는 22.12 이상) (`node --version`으로 확인)
 - **npm** ≥ 10
-- **Elastic Cloud 배포** (Elasticsearch + Kibana) — Elastic Stack 8.11 이상 권장, 9.x 최적화
-- **ES|QL FORK/FUSE/RERANK** 지원: Elasticsearch 9.0+
+- **Elastic Cloud 배포** (Elasticsearch + Kibana) — 이 데모의 대상은 Elastic Stack 9.3 이상 9.x입니다.
+- **ES|QL** 배포 버전별 지원 상태 확인 · [FORK](https://www.elastic.co/docs/reference/query-languages/esql/commands/fork) · [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [COMPLETION](https://www.elastic.co/docs/reference/query-languages/esql/commands/completion)
 - **Inference API**: `.jina-embeddings-v5-text-small` 모델 활성화 (Elastic Cloud 내장)
 - **Reranker 모델**: `my-jina-reranker` — Kibana > ML > Trained Models에서 배포 필요
 
@@ -488,8 +488,8 @@ Backend → SSE 스트림으로 프론트엔드 중계
 ### 1. 저장소 클론
 
 ```bash
-git clone https://github.com/<your-org>/search-demo.git
-cd search-demo
+git clone https://github.com/Munsik/es-hybrid-search-lab.git
+cd es-hybrid-search-lab/search-demo
 ```
 
 ### 2. 환경변수 설정
@@ -506,10 +506,10 @@ vi .env
 
 ```bash
 # 백엔드
-cd backend && npm install
+cd backend && npm ci
 
 # 프론트엔드
-cd ../frontend && npm install
+cd ../frontend && npm ci
 cd ..
 ```
 
@@ -632,23 +632,19 @@ Kibana > Stack Management > Security > API Keys > Create API Key
 
 ## 데이터 시딩
 
-`enterprise-knowledge` 인덱스 생성 및 100,000건 데이터 색인:
+아래 명령은 `search-demo/`에서 실행합니다. 전용 데모 환경에서 먼저 대상과 건수를 확인하세요. 미리 보기는 클러스터를 조회하며 쓰지 않습니다.
 
 ```bash
 cd backend
-
-# 기본 실행 (100,000건)
-node seed-data.js
-
-# 건수 지정
-node seed-data.js --count=10000
-
-# 인덱스 재생성 (기존 데이터 삭제 후 재색인)
-node seed-data.js --force
-node seed-data.js --force --count=5000
+node seed-data.js --dry-run --count=1000
+node seed-data.js --count=1000
 ```
 
-> **소요 시간**: semantic_text 필드의 임베딩 생성 때문에 100,000건 기준 약 **20~40분** 소요됩니다 (클러스터 사양 및 Inference API 처리 속도에 따라 다름). 청크 크기는 500건으로 설정되어 있습니다.
+기본값은 10만 건입니다. 이미 존재하면 중단합니다. 추가는 `--append`, 삭제 후 재생성은 `--force`로 선택하세요. 재생성은 터미널에서 클러스터 UUID/인덱스명을 입력해야 합니다. 두 작업 모두 새 스크립트가 생성한 [매핑 _meta](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-meta-field)의 `seedOwner` 표시를 확인합니다. 표시가 없는 기존 인덱스는 보존하고 별도 데모 환경을 사용하세요.
+
+오프라인 테스트 · `node --test seed-plan.test.js`
+
+> **소요 시간**: semantic_text 필드의 임베딩 생성 때문에 기존 100,000건 기준 약 **20~40분** 소요됩니다 (클러스터 사양 및 Inference API 처리 속도에 따라 다름). 청크 크기는 500건으로 설정되어 있습니다.
 
 **색인 진행 상황 출력 예시**:
 ```
@@ -657,7 +653,8 @@ node seed-data.js --force --count=5000
   총 문서 수: 100,000건  |  청크: 500건
 =================================================================
 
-✓ ES 연결: v9.3.1 (my-cluster)
+Elasticsearch 9.3.1 · my-cluster / example-uuid / enterprise-knowledge · 100000 docs
+Create
 ✓ 인덱스 생성: enterprise-knowledge
   content → semantic_text (.jina-embeddings-v5-text-small)
 
@@ -782,7 +779,7 @@ vi .env   # (search-demo/.env)
 
 ### 검색 결과 중복
 
-인덱스에 동일 제목 문서가 다수 존재하면 `collapse: { field: "title.keyword" }`가 적용되지 않은 것입니다. `seed-data.js --force`로 인덱스를 재생성하세요.
+인덱스에 동일 제목 문서가 다수 존재하면 `collapse: { field: "title.keyword" }`가 적용되지 않은 것입니다. 먼저 쿼리와 매핑을 확인하세요.
 
 ### 백엔드 기동 시 ES 연결 실패
 

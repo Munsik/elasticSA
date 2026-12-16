@@ -11,6 +11,9 @@
  *        node seed-data.js --count=5000     (건수 지정)
  */
 
+import '../check-node.mjs';
+import { createInterface } from 'node:readline/promises';
+import { index as INDEX_NAME, parseArgs, prepare } from './seed-plan.js';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { resolve, dirname } from 'path';
@@ -24,13 +27,9 @@ import { faker }  from '@faker-js/faker/locale/ko'; // 한국어 locale (이름,
 // =============================================================================
 // 설정
 // =============================================================================
-const INDEX_NAME     = 'enterprise-knowledge';
+const options = parseArgs(process.argv.slice(2));
 const CHUNK_SIZE     = 500;   // semantic_text 임베딩 처리 부하 고려해 500으로 축소
-const TOTAL_DOCS     = (() => {
-  const arg = process.argv.find((a) => a.startsWith('--count='));
-  return arg ? parseInt(arg.split('=')[1], 10) : 100_000;
-})();
-const FORCE_RECREATE = process.argv.includes('--force');
+const TOTAL_DOCS = options.count;
 
 // =============================================================================
 // Elasticsearch 클라이언트
@@ -275,7 +274,7 @@ function generateDoc() {
 // =============================================================================
 function printProgress(indexed, total, startTime) {
   const pct      = ((indexed / total) * 100).toFixed(1);
-  const elapsed  = ((Date.now() - startTime) / 1000).toFixed(1);
+  const elapsed = Math.max(1, Date.now() - startTime) / 1000;
   const speed    = (indexed / Math.max(elapsed, 0.1)).toFixed(0);
   const eta      = indexed > 0 ? ((total - indexed) / (indexed / elapsed)).toFixed(0) : '?';
   process.stdout.write(
@@ -293,28 +292,17 @@ async function main() {
   console.log(`  총 문서 수: ${TOTAL_DOCS.toLocaleString()}건  |  청크: ${CHUNK_SIZE}건`);
   console.log('='.repeat(65));
 
-  // ES 연결 확인
-  try {
-    const info = await es.info();
-    console.log(`\n✓ ES 연결: v${info.version.number} (${info.cluster_name})`);
-  } catch (err) {
-    console.error(`✗ ES 연결 실패: ${err.message}`);
-    process.exit(1);
-  }
-
-  // 인덱스 처리
-  const exists = await es.indices.exists({ index: INDEX_NAME });
-  if (exists && FORCE_RECREATE) {
-    await es.indices.delete({ index: INDEX_NAME });
-    console.log(`✓ 기존 인덱스 삭제`);
-  }
-  if (!exists || FORCE_RECREATE) {
-    await es.indices.create({ index: INDEX_NAME, ...INDEX_MAPPING });
-    console.log(`✓ 인덱스 생성: ${INDEX_NAME}`);
-    console.log(`  content → semantic_text (.jina-embeddings-v5-text-small)`);
-  } else {
-    console.log(`  인덱스 기존재 — 데이터 추가 모드 (재생성: --force)`);
-  }
+  const ready = await prepare(es, INDEX_MAPPING, options, async (expected) => {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const answer = await rl.question(`기존 문서가 모두 삭제됩니다. 확인하려면 ${expected} 입력: `);
+      return answer === expected;
+    } finally {
+      rl.close();
+    }
+  });
+  if (!ready) return;
 
   // 카테고리 분포 미리보기
   console.log('\n  카테고리 분포 (예상):');
@@ -348,17 +336,18 @@ async function main() {
   process.stdout.write('\n\n  인덱스 refresh 중...\n');
   await es.indices.refresh({ index: INDEX_NAME });
 
-  const elapsed  = ((Date.now() - startTime) / 1000).toFixed(1);
+  const elapsed = Math.max(1, Date.now() - startTime) / 1000;
   const countRes = await es.count({ index: INDEX_NAME });
 
   console.log('\n' + '='.repeat(65));
   console.log(' 완료');
   console.log('='.repeat(65));
-  console.log(`  색인 건수: ${totalIndexed.toLocaleString()}건`);
+  console.log(`  색인 건수: ${(totalIndexed - totalErrors).toLocaleString()}건`);
   console.log(`  실제 count: ${countRes.count.toLocaleString()}건`);
   console.log(`  오류: ${totalErrors}건`);
-  console.log(`  소요: ${elapsed}초  /  평균: ${Math.round(totalIndexed / elapsed).toLocaleString()} docs/s`);
+  console.log(`  소요: ${elapsed.toFixed(3)}초  /  평균: ${Math.round((totalIndexed - totalErrors) / elapsed).toLocaleString()} docs/s`);
   console.log('='.repeat(65));
+  if (totalErrors) process.exitCode = 1;
   if (totalErrors === 0) console.log('\n✓ 모든 문서가 성공적으로 색인되었습니다.');
 }
 
