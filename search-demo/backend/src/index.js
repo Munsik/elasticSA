@@ -8,6 +8,8 @@ import apm from 'elastic-apm-node';
 // =============================================================================
 // 나머지 모듈 import
 // =============================================================================
+import { options, dsl, hybrid, normalize } from './search.js';
+import { relay } from './stream.js';
 import express  from 'express';
 import cors     from 'cors';
 import { Client } from '@elastic/elasticsearch';
@@ -72,39 +74,6 @@ function kibanaHeaders() {
   };
 }
 
-/**
- * ES|QL 문자열 리터럴 이스케이프
- */
-function esqlEscape(text) {
-  return text
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g,  '\\"');
-}
-
-/**
- * ES|QL 응답(컬럼/값 테이블 형식)을 /api/search 표준 hits 배열로 변환
- */
-function esqlToHits(esqlResult) {
-  const colNames = esqlResult.columns.map((c) => c.name);
-  const seen  = new Set();
-  const hits  = [];
-
-  for (const row of esqlResult.values) {
-    const hit = {};
-    colNames.forEach((name, i) => {
-      const key = name === '_score' ? 'score' : name === 'content_text' ? 'content' : name;
-      hit[key] = row[i];
-    });
-    hit.highlight = {};
-
-    if (!seen.has(hit.title)) {
-      seen.add(hit.title);
-      hits.push(hit);
-    }
-  }
-  return hits;
-}
-
 // =============================================================================
 // 6. Health Check
 // =============================================================================
@@ -127,153 +96,29 @@ app.get('/api/health', async (req, res) => {
 // 7. /api/search  — Lexical / Vector / Hybrid 검색
 // =============================================================================
 app.post('/api/search', async (req, res) => {
-  const {
-    query,
-    searchType = 'hybrid',
-    index      = 'search-demo',
-    size       = 10,
-  } = req.body;
-
-  if (!query?.trim()) {
-    return res.status(400).json({ error: '검색어(query)는 필수입니다.' });
+  let request;
+  try {
+    request = options(req.body);
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
   }
-
+  const { searchType, size } = request;
   const span = apm.startSpan(`search:${searchType}`, 'elasticsearch');
   apm.setLabel('search.type', searchType);
-  apm.setLabel('search.query', query.slice(0, 100));
-
+  apm.setLabel('search.query', request.query.slice(0, 100));
   try {
-
-    // ------------------------------------------------------------------
-    // 7-A. Lexical Search (BM25 multi_match — Query DSL)
-    // ------------------------------------------------------------------
-    if (searchType === 'lexical') {
-      const queryDsl = {
-        index,
-        size,
-        collapse: { field: 'title.keyword' },
-        query: {
-          multi_match: {
-            query,
-            fields:    ['title^2', 'content_text'],
-            fuzziness: 'AUTO',
-            type:      'best_fields',
-          },
-        },
-        highlight: {
-          pre_tags:  ['<em>'],
-          post_tags: ['</em>'],
-          fields: {
-            title:        { number_of_fragments: 0 },
-            content_text: { number_of_fragments: 2, fragment_size: 150 },
-          },
-        },
-        aggs: {
-          categories: { terms: { field: 'category.keyword', size: 8 } },
-        },
-      };
-
+    let result;
+    if (searchType === 'hybrid') {
+      const pipeline = hybrid(request);
+      apm.setLabel('search.rerank_window', request.rerankCandidates);
+      apm.setCustomContext({ search_esql_query: pipeline.query });
+      result = await es.esql.query(pipeline);
+    } else {
+      const queryDsl = dsl(request);
       apm.setCustomContext({ search_query_dsl: JSON.stringify(queryDsl, null, 2) });
-
-      const result = await es.search(queryDsl);
-
-      return res.json({
-        took:  result.took,
-        total: result.hits.total?.value ?? result.hits.total,
-        hits:  result.hits.hits.map((h) => ({
-          id:        h._id,
-          score:     h._score,
-          highlight: h.highlight ?? {},
-          ...h._source,
-        })),
-        facets: {
-          categories: result.aggregations?.categories?.buckets?.map((b) => ({
-            key:   b.key,
-            count: b.doc_count,
-          })) ?? [],
-        },
-      });
+      result = await es.search(queryDsl);
     }
-
-    // ------------------------------------------------------------------
-    // 7-B. Vector Search (Semantic — semantic_text 필드 / Jina v5 embedding)
-    // ------------------------------------------------------------------
-    if (searchType === 'vector') {
-      const queryDsl = {
-        index,
-        size,
-        collapse: { field: 'title.keyword' },
-        query: {
-          semantic: {
-            field: 'content',
-            query,
-          },
-        },
-        aggs: {
-          categories: { terms: { field: 'category.keyword', size: 8 } },
-        },
-      };
-
-      apm.setCustomContext({ search_query_dsl: JSON.stringify(queryDsl, null, 2) });
-
-      const result = await es.search(queryDsl);
-
-      return res.json({
-        took:  result.took,
-        total: result.hits.total?.value ?? result.hits.total,
-        hits:  result.hits.hits.map((h) => ({
-          id:        h._id,
-          score:     h._score,
-          highlight: h.highlight ?? {},
-          ...h._source,
-        })),
-        facets: {
-          categories: result.aggregations?.categories?.buckets?.map((b) => ({
-            key:   b.key,
-            count: b.doc_count,
-          })) ?? [],
-        },
-      });
-    }
-
-    // ------------------------------------------------------------------
-    // 7-C. Hybrid Search — ES|QL FORK / FUSE / RERANK (Jina v5 reranker)
-    //
-    //  파이프라인 구조:
-    //    1) FROM ... METADATA _id, _index, _score
-    //    2) FORK — 검색 방식별 독립 실행
-    //         branch 1: BM25 on title       (제목 키워드 매칭)
-    //         branch 2: BM25 on content_text (본문 키워드 매칭)
-    //         branch 3: Semantic on content  (Jina v5 의미론적 매칭)
-    //    3) FUSE — RRF(Reciprocal Rank Fusion)으로 세 브랜치 결과 병합
-    //    4) RERANK — Jina v5 cross-encoder로 최종 재정렬
-    //    5) SORT _score DESC | LIMIT size | KEEP 필요 필드
-    // ------------------------------------------------------------------
-    const safeQuery = esqlEscape(query);
-
-    const esqlQuery = [
-      `FROM ${index} METADATA _id, _index, _score`,
-      `| FORK`,
-      `    (WHERE MATCH(title, "${safeQuery}"))`,
-      `    (WHERE MATCH(content_text, "${safeQuery}"))`,
-      `    (WHERE MATCH(content, "${safeQuery}"))`,
-      `| FUSE`,
-      `| RERANK "${safeQuery}" ON content_text WITH {"inference_id": "my-jina-reranker"}`,
-      `| SORT _score DESC`,
-      `| LIMIT ${size}`,
-      `| KEEP _score, title, content_text, category, department, author, status, created_at`,
-    ].join('\n');
-
-    apm.setCustomContext({ search_esql_query: esqlQuery });
-
-    const result = await es.esql.query({ query: esqlQuery });
-
-    return res.json({
-      took:  result.took ?? 0,
-      total: result.values?.length ?? 0,
-      hits:  esqlToHits(result),
-    });
-
+    res.json(normalize(result, size));
   } catch (err) {
     apm.captureError(err);
     res.status(500).json({ error: err.message });
@@ -290,7 +135,7 @@ app.post('/api/search', async (req, res) => {
 //   span: chat:kibana-agent-fetch       ← fetch() 호출 ~ 응답 헤더 수신까지
 //                                          (네트워크 레이턴시 + Agent 라우팅 시간)
 //   span: chat:llm-ttfb                 ← SSE 첫 번째 텍스트 chunk 수신까지
-//                                          (LLM이 첫 토큰을 생성하는 데 걸린 시간)
+//                                          (Kibana 요청부터 첫 응답 텍스트까지의 경과 시간)
 //   span: chat:stream-relay             ← SSE 스트림 중계 전체 구간
 //                                          (첫 chunk ~ done 이벤트까지)
 //   label: chat.ttfb_ms                 ← TTFB ms (숫자, KQL 필터 및 대시보드 집계 가능)
@@ -299,12 +144,12 @@ app.post('/api/search', async (req, res) => {
 // Kibana APM > Transactions > POST /api/chat > Timeline에서 span 계층 확인 가능
 // =============================================================================
 const AGENT_ID      = 'search-demo';
-const CONVERSE_PATH = '/api/agent_builder/converse';
+const CONVERSE_PATH = '/api/agent_builder/converse/async';
 
 app.post('/api/chat', async (req, res) => {
   const { input, conversation_id } = req.body;
 
-  if (!input?.trim()) {
+  if (typeof input !== 'string' || !input.trim()) {
     return res.status(400).json({ error: 'input은 필수입니다.' });
   }
 
@@ -334,116 +179,39 @@ app.post('/api/chat', async (req, res) => {
       ...(conversation_id && { conversation_id }),
     };
 
-    // ② Kibana Agent 호출 ~ 응답 헤더 수신까지
-    //    fetch()가 resolve되는 시점 = HTTP 응답 헤더를 받은 시점 (body 수신 전)
-    //    → 네트워크 레이턴시 + Kibana Agent 라우팅/인증 시간을 분리해서 측정
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    const start = Date.now();
     const spanFetch = apm.startSpan('chat:kibana-agent-fetch', 'external', 'http');
-    const agentResponse = await fetch(
-      `${KIBANA_URL}${CONVERSE_PATH}`,
-      {
-        method:  'POST',
-        headers: kibanaHeaders(),
-        body:    JSON.stringify(requestBody),
+    let first = apm.startSpan('chat:llm-ttfb', 'external');
+    let stream;
+    try {
+      const response = await fetch(`${KIBANA_URL}${CONVERSE_PATH}`, {
+        method: 'POST',
+        headers: { ...kibanaHeaders(), Accept: 'text/event-stream' },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]),
+      }).finally(() => spanFetch?.end());
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`Agent Builder HTTP ${response.status}`);
       }
-    );
-    spanFetch?.end();
-
-    if (!agentResponse.ok) {
-      const errText = await agentResponse.text();
-      throw new Error(`Agent Builder 오류 (${agentResponse.status}): ${errText}`);
-    }
-
-    const contentType = agentResponse.headers.get('content-type') || '';
-
-    // 8-A. converse-async: SSE 스트림 직접 중계
-    if (contentType.includes('text/event-stream')) {
-      const reader  = agentResponse.body.getReader();
-      const decoder = new TextDecoder();
-      let   buffer  = '';
-      let   finalConversationId = conversation_id || null;
-
-      // ③ SSE 스트림 중계 전체 구간
-      const spanStream = apm.startSpan('chat:stream-relay', 'external');
-
-      // ④ LLM TTFB — SSE 스트림 시작 ~ 첫 번째 텍스트 chunk 수신까지
-      //    Agent 내부의 retrieval + LLM prefill 시간을 반영한다.
-      let spanTTFB         = apm.startSpan('chat:llm-ttfb', 'external');
-      let firstChunkTime   = null;
-      const streamStartTime = Date.now();
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop();
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const raw = line.slice(6).trim();
-          if (raw === '[DONE]') continue;
-          try {
-            const chunk = JSON.parse(raw);
-
-            if (chunk.response?.message) {
-              // ④ 첫 번째 실제 텍스트 chunk 수신 시점에 TTFB span 종료
-              if (spanTTFB) {
-                firstChunkTime = Date.now();
-                apm.setLabel('chat.ttfb_ms', firstChunkTime - streamStartTime);
-                spanTTFB.end();
-                spanTTFB = null;
-              }
-              sendEvent('chunk', { text: chunk.response.message });
-            }
-
-            if (chunk.conversation_id) {
-              finalConversationId = chunk.conversation_id;
-            }
-
-            if (chunk.done === true || chunk.finished === true) {
-              // ⑤ 생성 완료 시점 — 전체 생성 소요 시간을 label로 기록
-              apm.setLabel('chat.total_generation_ms', Date.now() - streamStartTime);
-              sendEvent('done', {
-                conversation_id: finalConversationId,
-                steps: chunk.steps ?? [],
-              });
-            }
-          } catch {
-            // 비 JSON 라인 무시
-          }
+      stream = apm.startSpan('chat:stream-relay', 'external');
+      let seen = false;
+      await relay(response, conversation_id, (event, data) => {
+        if (event === 'chunk' && !seen) {
+          seen = true;
+          first?.end();
+          first = null;
+          apm.setLabel('chat.ttfb_ms', Date.now() - start);
         }
-      }
-
-      // TTFB span이 닫히지 않은 채로 스트림이 종료된 경우 (텍스트 chunk 없이 done만 온 경우)
-      if (spanTTFB) {
-        spanTTFB.end();
-        spanTTFB = null;
-      }
-
-      spanStream?.end();
-
-    // 8-B. converse (동기): 응답을 SSE 단일 이벤트로 래핑
-    } else {
-      const body    = await agentResponse.json();
-      const message = body.response?.message ?? '';
-      const CHUNK   = 30;
-
-      // 동기 응답은 body 수신 완료 시점이 곧 TTFB이므로 label만 기록
-      apm.setLabel('chat.ttfb_ms',             0);
-      apm.setLabel('chat.total_generation_ms', 0);
-
-      for (let i = 0; i < message.length; i += CHUNK) {
-        sendEvent('chunk', { text: message.slice(i, i + CHUNK) });
-        await new Promise((r) => setTimeout(r, 10));
-      }
-
-      sendEvent('done', {
-        conversation_id: body.conversation_id ?? null,
-        steps:           body.steps           ?? [],
+        sendEvent(event, data);
       });
+      apm.setLabel('chat.total_generation_ms', Date.now() - start);
+    } finally {
+      first?.end();
+      stream?.end();
     }
-
   } catch (err) {
     apm.captureError(err);
     sendEvent('error', { message: err.message });

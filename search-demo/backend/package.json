@@ -1,6 +1,7 @@
 {
   "name": "search-demo-backend",
   "version": "1.0.0",
+  "engines": { "node": "^20.19.0 || >=22.12.0" },
   "description": "Elastic Observability & Hybrid Search PoV - Backend",
   "main": "src/index.js",
   "type": "module",

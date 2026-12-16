@@ -66,20 +66,20 @@ Express API (:3000, elastic-apm-node)
 | Layer | Tech |
 |-------|------|
 | Frontend | React 19, Vite 8, Tailwind CSS, `@elastic/apm-rum` |
-| Backend | Node.js ≥ 20, Express, `@elastic/elasticsearch`, `elastic-apm-node` |
+| Backend | Node.js 20.19.x–20.x / ≥22.12.0, Express, `@elastic/elasticsearch`, `elastic-apm-node` |
 | Data | Elasticsearch 9.3+ index `enterprise-knowledge` (~100k docs via `seed-data.js`) |
 | Observability | APM RUM (browser) + APM Node agent; Kibana APM / Discover |
 | AI | Kibana Agent Builder agent named `search-demo` |
 
 ### Quick start
 
-Prerequisites: Node.js 20+, Elastic Cloud (ES + Kibana 9.x), inference model `.jina-embeddings-v5-text-small`, reranker endpoint `my-jina-reranker`.
+Prerequisites: Node.js 24 LTS ([Vite 8](https://vite.dev/blog/announcing-vite8)), Elastic Cloud (ES + Kibana 9.3+), inference model `.jina-embeddings-v5-text-small`, reranker endpoint `my-jina-reranker`.
 
 ```bash
 cd search-demo
 # create .env (see search-demo/README.md — never commit it)
-cd backend && npm install
-cd ../frontend && npm install
+cd backend && npm ci
+cd ../frontend && npm ci
 cd ..
 ./start.sh          # or: ./start.sh backend | ./start.sh frontend
 ```
@@ -87,14 +87,21 @@ cd ..
 - UI: http://localhost:5173  
 - Health: http://localhost:3000/api/health  
 
-Seed the index (embedding generation makes 100k docs take ~20–40 minutes):
+Run from `search-demo/` in a dedicated demo deployment. The preview reads cluster metadata without writing.
 
 ```bash
-cd search-demo/backend
-node seed-data.js                 # 100,000 docs
-node seed-data.js --count=10000
-node seed-data.js --force         # recreate index
+cd backend
+node seed-data.js --dry-run --count=1000
+node seed-data.js --count=1000
 ```
+
+Default count is 100,000. Existing indices stop the run. Use `--append` to add documents or `--force` to delete and recreate after typing the cluster UUID/index in a terminal. Both require the new [mapping _meta](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-meta-field) marker `seedOwner`. Preserve unmarked legacy indices and use a separate demo deployment.
+
+Offline tests · `node --test *.test.js`
+
+Vector search uses `match` on `semantic_text`. Hybrid fuses up to 100 rows per branch and reranks the top 50 by default. Set `rerankCandidates` to 10, 20, 50 or 100 in the API. The window grows to at least the requested size (1–100). `total` counts returned distinct titles. Chat streams live Agent Builder events.
+
+[FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 Search modes in the UI: Lexical, Vector, Hybrid, and **3-way compare**. The header also has APM error-simulation buttons for Observability demos.
 
@@ -136,7 +143,7 @@ Concept-first PoC, parts 0–6:
 | 5 | Hybrid: RRF, linear, reranker, ES\|QL `FORK` / `FUSE` / `RERANK` |
 | 6 | RAG / context engineering (`min_score` cutoff) |
 
-Note: `FORK`/`FUSE` are 9.1+ tech preview; `RERANK`/`COMPLETION` are 9.2+ tech preview.
+Check command availability for your version · [FORK](https://www.elastic.co/docs/reference/query-languages/esql/commands/fork) · [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [COMPLETION](https://www.elastic.co/docs/reference/query-languages/esql/commands/completion)
 
 ### [`vector-search-deepdive-handson.ipynb`](hands_on/vector-search-deepdive-handson.ipynb)
 
@@ -157,7 +164,7 @@ Sectioned lab (~40 min core / ~2 h full) using EIS models `.jina-embeddings-v5-t
 
 Depends on which folder you run:
 
-- **search-demo:** Node.js ≥ 20, npm ≥ 10, Elastic Cloud 9.x, inference + reranker models, optional Agent Builder agent `search-demo`
+- **search-demo:** Node.js 20.19.x–20.x / ≥22.12.0, npm ≥ 10, Elastic Cloud 9.x, inference + reranker models, optional Agent Builder agent `search-demo`
 - **Notebooks:** Python 3.11, Jupyter, `elasticsearch` client, Elastic Cloud 9.x, Jina EIS endpoints
 
 Do not commit `.env`, API keys, or Cloud IDs (see [`.gitignore`](.gitignore)).

@@ -66,20 +66,20 @@ Express API (:3000, elastic-apm-node)
 | 레이어 | 기술 |
 |-------|------|
 | Frontend | React 19, Vite 8, Tailwind CSS, `@elastic/apm-rum` |
-| Backend | Node.js ≥ 20, Express, `@elastic/elasticsearch`, `elastic-apm-node` |
+| Backend | Node.js 20.19.x–20.x / ≥22.12.0, Express, `@elastic/elasticsearch`, `elastic-apm-node` |
 | Data | Elasticsearch 9.3+ 인덱스 `enterprise-knowledge` (`seed-data.js`로 약 10만 건) |
 | Observability | APM RUM(브라우저) + APM Node 에이전트, Kibana APM / Discover |
 | AI | Kibana Agent Builder 에이전트 이름 `search-demo` |
 
 ### 빠른 시작
 
-필요 조건: Node.js 20+, Elastic Cloud(ES + Kibana 9.x), 추론 모델 `.jina-embeddings-v5-text-small`, 리랭커 엔드포인트 `my-jina-reranker`.
+필요 조건: Node.js 24 LTS ([Vite 8](https://vite.dev/blog/announcing-vite8)), Elastic Cloud(ES + Kibana 9.3+), 추론 모델 `.jina-embeddings-v5-text-small`, 리랭커 엔드포인트 `my-jina-reranker`.
 
 ```bash
 cd search-demo
 # .env 생성 (search-demo/README.md 참고 — 커밋하지 말 것)
-cd backend && npm install
-cd ../frontend && npm install
+cd backend && npm ci
+cd ../frontend && npm ci
 cd ..
 ./start.sh          # 또는: ./start.sh backend | ./start.sh frontend
 ```
@@ -87,14 +87,21 @@ cd ..
 - UI: http://localhost:5173  
 - Health: http://localhost:3000/api/health  
 
-인덱스 시딩(임베딩 때문에 10만 건은 약 20–40분):
+아래 명령은 `search-demo/`에서 실행합니다. 전용 데모 환경에서 먼저 대상과 건수를 확인하세요. 미리 보기는 클러스터를 조회하며 쓰지 않습니다.
 
 ```bash
-cd search-demo/backend
-node seed-data.js                 # 100,000건
-node seed-data.js --count=10000
-node seed-data.js --force         # 인덱스 재생성
+cd backend
+node seed-data.js --dry-run --count=1000
+node seed-data.js --count=1000
 ```
+
+기본값은 10만 건입니다. 이미 존재하면 중단합니다. 추가는 `--append`, 삭제 후 재생성은 `--force`로 선택하세요. 재생성은 터미널에서 클러스터 UUID/인덱스명을 입력해야 합니다. 두 작업 모두 새 스크립트가 생성한 [매핑 _meta](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-meta-field)의 `seedOwner` 표시를 확인합니다. 표시가 없는 기존 인덱스는 보존하고 별도 데모 환경을 사용하세요.
+
+오프라인 테스트 · `node --test *.test.js`
+
+벡터 검색은 `semantic_text` 필드에 `match`를 사용합니다. Hybrid는 분기당 최대 100건을 병합하고 기본 상위 50건을 재정렬합니다. API의 `rerankCandidates`로 10, 20, 50, 100을 비교할 수 있습니다. `total`은 반환된 고유 제목 수입니다. 채팅은 Agent Builder SSE를 사용합니다.
+
+[FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 UI 검색 모드: Lexical, Vector, Hybrid, **3-way 비교**. 헤더의 APM 에러 시뮬레이션 버튼으로 Observability 시연이 가능합니다.
 
@@ -136,7 +143,7 @@ Elasticsearch 9.x 교육·PoC용 Jupyter 트랙 두 개입니다. 쿼리는 가�
 | 5 | Hybrid: RRF, Linear, Reranker, ES\|QL `FORK` / `FUSE` / `RERANK` |
 | 6 | RAG / Context Engineering (`min_score` cutoff) |
 
-참고: `FORK`/`FUSE`는 9.1+ tech preview, `RERANK`/`COMPLETION`은 9.2+ tech preview입니다.
+배포 버전별 지원 상태 확인 · [FORK](https://www.elastic.co/docs/reference/query-languages/esql/commands/fork) · [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [COMPLETION](https://www.elastic.co/docs/reference/query-languages/esql/commands/completion)
 
 ### [`vector-search-deepdive-handson.ipynb`](hands_on/vector-search-deepdive-handson.ipynb)
 
@@ -157,7 +164,7 @@ Elasticsearch 9.x 교육·PoC용 Jupyter 트랙 두 개입니다. 쿼리는 가�
 
 실행하는 폴더에 따라 다릅니다.
 
-- **search-demo:** Node.js ≥ 20, npm ≥ 10, Elastic Cloud 9.x, 추론·리랭커 모델, (선택) Agent Builder 에이전트 `search-demo`
+- **search-demo:** Node.js 20.19.x–20.x / ≥22.12.0, npm ≥ 10, Elastic Cloud 9.x, 추론·리랭커 모델, (선택) Agent Builder 에이전트 `search-demo`
 - **노트북:** Python 3.11, Jupyter, `elasticsearch` 클라이언트, Elastic Cloud 9.x, Jina EIS 엔드포인트
 
 `.env`, API Key, Cloud ID는 커밋하지 마세요. ([`.gitignore`](.gitignore) 참고)

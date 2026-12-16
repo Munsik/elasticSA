@@ -72,7 +72,7 @@ Elastic Stack의 **Hybrid Search**, **Observability**, **Agent Builder**를 하�
 | Frontend | Tailwind CSS | 3 | 유틸리티 CSS |
 | Frontend | @elastic/apm-rum | 5 | Real User Monitoring |
 | Frontend | axios | 1 | HTTP 클라이언트 |
-| Backend | Node.js | ≥ 20 | 런타임 (ESM) |
+| Backend | Node.js | 24 LTS 권장 | 런타임 (ESM) |
 | Backend | Express | 4 | HTTP 프레임워크 |
 | Backend | elastic-apm-node | 4 | APM 서버사이드 계측 |
 | Backend | @elastic/elasticsearch | 8 | ES 클라이언트 |
@@ -182,7 +182,7 @@ Elastic Stack의 **Hybrid Search**, **Observability**, **Agent Builder**를 하�
 |---|---|
 | Inference 모델 | `.jina-embeddings-v5-text-small` (Elastic Cloud 내장) |
 | 동작 방식 | 문서 색인 시 Inference API를 호출 → 벡터 자동 생성 후 저장 |
-| 검색 쿼리 | `semantic` 쿼리 사용 (질의어도 자동 임베딩 후 kNN 계산) |
+| 검색 쿼리 | `match` 쿼리 사용 (질의어도 자동 임베딩 후 kNN 계산) |
 | 장점 | 개발자가 별도 임베딩 파이프라인을 구현하지 않아도 됨 |
 | 주의 | 색인 속도가 `text` 타입보다 느림 (Inference API 호출 비용) |
 
@@ -197,7 +197,7 @@ content (semantic_text)
 
 #### `content_text` — `text` (BM25 전용)
 
-`content`와 동일한 본문을 `text` 타입으로 저장합니다. Lexical 검색의 `multi_match` 쿼리와 하이라이팅의 대상이 됩니다. `semantic_text` 필드는 `highlight` API를 지원하지 않기 때문에 이 필드가 필요합니다.
+`content`와 동일한 본문을 `text` 타입으로 저장합니다. Lexical 검색의 `multi_match` 쿼리와 하이라이팅의 대상이 됩니다.
 
 #### `category` — `keyword` (집계용)
 
@@ -205,7 +205,7 @@ content (semantic_text)
 
 ```json
 "aggs": {
-  "categories": { "terms": { "field": "category.keyword", "size": 8 } }
+  "categories": { "terms": { "field": "category", "size": 8 } }
 }
 ```
 
@@ -213,9 +213,19 @@ content (semantic_text)
 
 ## 검색 쿼리 상세 설명
 
+`backend/src/search.js`에서 검색 요청과 결과를 처리합니다. 세 방식의 `total`은 화면에 반환한 고유 제목 수입니다. Lexical과 Vector는 서버에서 collapse하고, Hybrid는 재정렬된 후보 안에서 같은 제목의 최고 순위 문서를 남깁니다. 따라서 후보 중복이 많으면 요청 수보다 적게 표시될 수 있습니다. 카테고리 집계는 collapse 전 문서 기준입니다.
+
+`POST /api/search`의 `size`는 1~100, `rerankCandidates`는 10, 20, 50(기본), 100 중 선택합니다. 요청한 size가 더 크면 그만큼 후보 수를 늘립니다. 각 FORK 분기는 최대 100건입니다. 예시는 검색어를 직접 표시하고 실제 서버는 [ES|QL 이름 매개변수](https://www.elastic.co/docs/reference/query-languages/esql/esql-rest) `?q`에 바인딩합니다.
+
+```json
+{"query":"온보딩","searchType":"hybrid","size":10,"rerankCandidates":20}
+```
+
+`backend/`에서 `node --test *.test.js`로 오프라인 테스트를 실행합니다. 실제 배포에서는 동일 질의 집합으로 nDCG@10, p95 지연 시간과 과금 토큰을 측정해 후보 수를 정하세요.
+
 ### 1. Lexical Search (BM25 키워드 검색)
 
-**파일**: `backend/src/index.js` — `searchType === 'lexical'`
+**파일**: `backend/src/search.js` — `searchType === 'lexical'`
 
 ```javascript
 const queryDsl = {
@@ -238,17 +248,17 @@ const queryDsl = {
     },
   },
   aggs: {
-    categories: { terms: { field: 'category.keyword', size: 8 } },  // ⑦ 카테고리 분포
+    categories: { terms: { field: 'category', size: 8 } },  // ⑦ 카테고리 분포
   },
 };
 ```
 
 | 번호 | 옵션 | 의미 |
 |---|---|---|
-| ① | `collapse` | `title.keyword` 기준 중복 문서 접기. 100k건 중 60개의 고유 제목만 노출 |
-| ② | `query` | 사용자 입력 그대로 전달 (서버에서 별도 전처리 없음) |
+| ① | `collapse` | `title.keyword` 기준 중복 문서 접기. 같은 제목 중 상위 문서를 표시 |
+| ② | `query` | 앞뒤 공백을 제거한 검색어 |
 | ③ | `title^2` | BM25 스코어 계산 시 `title` 필드 점수에 2배 부스팅 |
-| ④ | `fuzziness: AUTO` | 1~5자→fuzz=0, 6~8자→fuzz=1, 9자+→fuzz=2. 오타 문서도 검색 |
+| ④ | `fuzziness: AUTO` | 토큰 길이에 따라 편집 거리를 자동 적용합니다. 오타 문서도 검색 |
 | ⑤ | `best_fields` | 여러 필드 중 가장 높은 BM25 스코어를 문서 스코어로 사용 |
 | ⑥ | `number_of_fragments: 0` | 제목은 분절 없이 전체를 하이라이팅 |
 | ⑦ | `aggs` | 결과 집합의 카테고리 분포 → UI 사이드바에 미니 바 차트로 표시 |
@@ -267,7 +277,7 @@ $$\text{score}(d, q) = \sum_{t \in q} \text{IDF}(t) \cdot \frac{tf(t,d) \cdot (k
 
 ### 2. Vector Search (Semantic 의미론적 검색)
 
-**파일**: `backend/src/index.js` — `searchType === 'vector'`
+**파일**: `backend/src/search.js` — `searchType === 'vector'`
 
 ```javascript
 const queryDsl = {
@@ -275,18 +285,15 @@ const queryDsl = {
   size: 10,
   collapse: { field: 'title.keyword' },
   query: {
-    semantic: {
-      field: 'content',   // semantic_text 필드 지정
-      query,              // 질의어 → 자동으로 임베딩 벡터 변환 후 kNN 검색
-    },
+    match: { content: query },
   },
   aggs: {
-    categories: { terms: { field: 'category.keyword', size: 8 } },
+    categories: { terms: { field: 'category', size: 8 } },
   },
 };
 ```
 
-**`semantic` 쿼리 동작 순서**:
+**`match` 쿼리 동작 순서**:
 
 ```
 1. 사용자 입력: "계정 보안을 강화하고 싶어요"
@@ -306,8 +313,8 @@ const queryDsl = {
 |---|---|---|
 | 매칭 기준 | 정확한 단어 일치 | 의미적 유사도 |
 | "보안 강화" 검색 시 | "보안 강화" 단어 포함 문서만 | "MFA", "2FA", "접근 제어" 등 관련 개념 문서도 |
-| 오타 처리 | fuzziness 설정 필요 | 자동으로 허용 (벡터 공간에서 근접) |
-| 하이라이팅 | 지원 | 미지원 (semantic_text 제약) |
+| 오타 처리 | fuzziness 설정 필요 | 임베딩 모델에 따라 달라짐 |
+| 하이라이팅 | 지원 | 이 데모에서는 생략 |
 | 응답 속도 | 빠름 | 상대적으로 느림 (임베딩 계산) |
 
 **유리한 쿼리**: "계정 보안을 강화하고 싶어요" — 질의어에 있는 단어("보안 강화")가 문서에 직접 없어도 유사한 개념("MFA", "비밀번호 정책")을 찾음
@@ -316,20 +323,22 @@ const queryDsl = {
 
 ### 3. Hybrid Search (FORK + FUSE + RERANK)
 
-**파일**: `backend/src/index.js` — `searchType === 'hybrid'` (ES|QL 사용)
+**파일**: `backend/src/search.js` — `searchType === 'hybrid'` (ES|QL 사용)
 
 ```sql
 FROM enterprise-knowledge METADATA _id, _index, _score
 | FORK
-    (WHERE MATCH(title, "신입사원이 첫날 해야 할 일"))          -- BM25: 제목 키워드
-    (WHERE MATCH(content_text, "신입사원이 첫날 해야 할 일"))   -- BM25: 본문 키워드
-    (WHERE MATCH(content, "신입사원이 첫날 해야 할 일"))        -- Semantic: 의미론적
+    (WHERE MATCH(title, "신입사원이 첫날 해야 할 일") | SORT _score DESC | LIMIT 100)  -- BM25: 제목 키워드
+    (WHERE MATCH(content_text, "신입사원이 첫날 해야 할 일") | SORT _score DESC | LIMIT 100)  -- BM25: 본문 키워드
+    (WHERE MATCH(content, "신입사원이 첫날 해야 할 일") | SORT _score DESC | LIMIT 100)  -- Semantic: 의미론적
 | FUSE
+| SORT _score DESC
+| LIMIT 50
 | RERANK "신입사원이 첫날 해야 할 일" ON content_text
   WITH {"inference_id": "my-jina-reranker"}
 | SORT _score DESC
-| LIMIT 10
-| KEEP _score, title, content_text, category, department, author, status, created_at
+| LIMIT 50
+| KEEP _id, _score, title, content_text, category, department, author, status, created_at
 ```
 
 #### FORK — 병렬 다중 검색
@@ -369,8 +378,8 @@ RERANK "query" ON content_text WITH {"inference_id": "my-jina-reranker"}
 FORK (3개 브랜치 병렬)
   → 합산 후보 문서: 최대 30건 (각 브랜치 Top-10 가정)
   → FUSE (RRF): 순위 기반 점수 통합 → Top-10 선별
-  → RERANK (Cross-Encoder): 최종 관련도로 재정렬
-  → SORT + LIMIT: 최종 10건 반환
+  → 상위 50건 RERANK (Cross-Encoder): 최종 관련도로 재정렬
+  → 점수순 50건에서 같은 제목을 제거한 뒤 기본 최대 10건 반환
 ```
 
 **유리한 쿼리**: "신입사원이 첫날 해야 할 일 목록" — 키워드 매칭(FORK 1,2)과 의미론적 탐색(FORK 3)이 서로를 보완하고, RERANK가 최적 순서로 정렬
@@ -452,15 +461,17 @@ Kibana APM 확인 경로:
 사용자 메시지
      ↓
 Node.js Backend
-     ↓  POST {KIBANA_URL}/api/agent_builder/converse
+     ↓  POST {KIBANA_URL}/api/agent_builder/converse/async
 Kibana Agent Builder ("search-demo" agent)
      ↓  내부적으로 enterprise-knowledge 인덱스 검색
      ↓  LLM으로 답변 생성
-     ↓  SSE 또는 동기 응답 반환
+     ↓  SSE로 응답 반환
 Backend → SSE 스트림으로 프론트엔드 중계
      ↓
 사용자 화면 (타이핑 효과로 실시간 표시)
 ```
+
+[Agent Builder 스트리밍 API](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)의 텍스트 조각을 전달하고, 최종 메시지를 중복 출력하지 않습니다. `chat.ttfb_ms`는 Kibana 요청 시작부터 첫 텍스트까지 걸린 시간입니다. `chat.total_generation_ms`는 스트림 종료까지의 전체 경과 시간입니다. 두 값 모두 네트워크와 도구 실행 시간을 포함할 수 있습니다.
 
 **Kibana 설정 필요**: Kibana > Observability > AI Assistant / Agent Builder에서 `search-demo`라는 이름의 에이전트를 생성하고, `enterprise-knowledge` 인덱스를 데이터 소스로 연결해야 합니다.
 
@@ -470,10 +481,10 @@ Backend → SSE 스트림으로 프론트엔드 중계
 
 ### 필수
 
-- **Node.js** ≥ 20 (`node --version`으로 확인)
+- **Node.js** 24 LTS 권장 ([Vite 8](https://vite.dev/blog/announcing-vite8) 기준 20.19 이상 20.x 또는 22.12 이상) (`node --version`으로 확인)
 - **npm** ≥ 10
-- **Elastic Cloud 배포** (Elasticsearch + Kibana) — Elastic Stack 8.11 이상 권장, 9.x 최적화
-- **ES|QL FORK/FUSE/RERANK** 지원: Elasticsearch 9.0+
+- **Elastic Cloud 배포** (Elasticsearch + Kibana) — 이 데모의 대상은 Elastic Stack 9.3 이상 9.x입니다.
+- **ES|QL** 배포 버전별 지원 상태 확인 · [FORK](https://www.elastic.co/docs/reference/query-languages/esql/commands/fork) · [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [COMPLETION](https://www.elastic.co/docs/reference/query-languages/esql/commands/completion)
 - **Inference API**: `.jina-embeddings-v5-text-small` 모델 활성화 (Elastic Cloud 내장)
 - **Reranker 모델**: `my-jina-reranker` — Kibana > ML > Trained Models에서 배포 필요
 
@@ -488,8 +499,8 @@ Backend → SSE 스트림으로 프론트엔드 중계
 ### 1. 저장소 클론
 
 ```bash
-git clone https://github.com/<your-org>/search-demo.git
-cd search-demo
+git clone https://github.com/Munsik/es-hybrid-search-lab.git
+cd es-hybrid-search-lab/search-demo
 ```
 
 ### 2. 환경변수 설정
@@ -506,10 +517,10 @@ vi .env
 
 ```bash
 # 백엔드
-cd backend && npm install
+cd backend && npm ci
 
 # 프론트엔드
-cd ../frontend && npm install
+cd ../frontend && npm ci
 cd ..
 ```
 
@@ -632,23 +643,19 @@ Kibana > Stack Management > Security > API Keys > Create API Key
 
 ## 데이터 시딩
 
-`enterprise-knowledge` 인덱스 생성 및 100,000건 데이터 색인:
+아래 명령은 `search-demo/`에서 실행합니다. 전용 데모 환경에서 먼저 대상과 건수를 확인하세요. 미리 보기는 클러스터를 조회하며 쓰지 않습니다.
 
 ```bash
 cd backend
-
-# 기본 실행 (100,000건)
-node seed-data.js
-
-# 건수 지정
-node seed-data.js --count=10000
-
-# 인덱스 재생성 (기존 데이터 삭제 후 재색인)
-node seed-data.js --force
-node seed-data.js --force --count=5000
+node seed-data.js --dry-run --count=1000
+node seed-data.js --count=1000
 ```
 
-> **소요 시간**: semantic_text 필드의 임베딩 생성 때문에 100,000건 기준 약 **20~40분** 소요됩니다 (클러스터 사양 및 Inference API 처리 속도에 따라 다름). 청크 크기는 500건으로 설정되어 있습니다.
+기본값은 10만 건입니다. 이미 존재하면 중단합니다. 추가는 `--append`, 삭제 후 재생성은 `--force`로 선택하세요. 재생성은 터미널에서 클러스터 UUID/인덱스명을 입력해야 합니다. 두 작업 모두 새 스크립트가 생성한 [매핑 _meta](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-meta-field)의 `seedOwner` 표시를 확인합니다. 표시가 없는 기존 인덱스는 보존하고 별도 데모 환경을 사용하세요.
+
+오프라인 테스트 · `node --test seed-plan.test.js`
+
+> **소요 시간**: semantic_text 필드의 임베딩 생성 때문에 기존 100,000건 기준 약 **20~40분** 소요됩니다 (클러스터 사양 및 Inference API 처리 속도에 따라 다름). 청크 크기는 500건으로 설정되어 있습니다.
 
 **색인 진행 상황 출력 예시**:
 ```
@@ -657,7 +664,8 @@ node seed-data.js --force --count=5000
   총 문서 수: 100,000건  |  청크: 500건
 =================================================================
 
-✓ ES 연결: v9.3.1 (my-cluster)
+Elasticsearch 9.3.1 · my-cluster / example-uuid / enterprise-knowledge · 100000 docs
+Create
 ✓ 인덱스 생성: enterprise-knowledge
   content → semantic_text (.jina-embeddings-v5-text-small)
 
@@ -732,7 +740,7 @@ Real User Monitoring (RUM) 섹션:
 | 모드 | 색상 | 설명 |
 |---|---|---|
 | Lexical | 초록 | BM25 `multi_match` + `fuzziness: AUTO` + 하이라이팅 |
-| Vector | 보라 | `semantic` 쿼리 (kNN 의미론적 검색) |
+| Vector | 보라 | `match` 쿼리 (kNN 의미론적 검색) |
 | Hybrid | 파랑 | ES|QL FORK + FUSE(RRF) + RERANK |
 | 3-way 비교 | 주황 | 세 방식을 동시 실행, 3열 나란히 비교 |
 
@@ -782,7 +790,7 @@ vi .env   # (search-demo/.env)
 
 ### 검색 결과 중복
 
-인덱스에 동일 제목 문서가 다수 존재하면 `collapse: { field: "title.keyword" }`가 적용되지 않은 것입니다. `seed-data.js --force`로 인덱스를 재생성하세요.
+인덱스에 동일 제목 문서가 다수 존재하면 `collapse: { field: "title.keyword" }`가 적용되지 않은 것입니다. 먼저 쿼리와 매핑을 확인하세요.
 
 ### 백엔드 기동 시 ES 연결 실패
 
