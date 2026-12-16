@@ -52,7 +52,14 @@ export const healthCheck = () =>
  * @param {'search'|'click'} eventType
  * @param {Object}           payload
  */
+export async function sendAnalyticsBatch(events) {
+  try {
+    const { data } = await api.post('/api/analytics/event', { events }, { timeout: 10000 });
+    if (!data?.ok) throw new Error('Analytics write failed');
+  } catch {
+    window.dispatchEvent(new Event('analytics-write-failed'));
+  }
+}
+
 export const sendAnalyticsEvent = (eventType, payload) =>
-  api
-    .post('/api/analytics/event', { eventType, payload })
-    .catch(() => { /* Analytics 실패는 검색 UX에 영향을 주지 않도록 무시 */ });
+  sendAnalyticsBatch([{ eventType, payload }]);

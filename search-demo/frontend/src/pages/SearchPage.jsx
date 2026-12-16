@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Search, Zap, Database, Brain, Send, X, MessageSquare, ChevronDown, BarChart3, Star, Bug, AlertTriangle, CheckCircle } from 'lucide-react';
 import { apm } from '@elastic/apm-rum';
 import ReactMarkdown from 'react-markdown';
-import { search, sendAnalyticsEvent } from '../api/search';
+import { search, sendAnalyticsBatch, sendAnalyticsEvent } from '../api/search';
 
 // =============================================================================
 // 세션 ID 헬퍼 — 탭 단위로 유지 (sessionStorage 기반)
@@ -125,7 +125,7 @@ function ResultCard({ hit, index: idx, searchType, maxScore, lastQuery }) {
         id:    hit.id ?? hit.title ?? String(idx),
         index: 'enterprise-knowledge',
       },
-      page:    { current: 1 },
+      page:    { current: idx + 1 },
       session: { id: getSessionId() },
     });
   };
@@ -203,7 +203,7 @@ function ResultCard({ hit, index: idx, searchType, maxScore, lastQuery }) {
 // 3-way 비교용 컴팩트 카드
 // commonLevel: 0 = 단독, 2 = 2가지 방식 공통 (amber), 3 = 3가지 모두 공통 (blue)
 // =============================================================================
-function CompareCard({ hit, commonLevel = 0, barColor, maxScore, lastQuery, colSearchType }) {
+function CompareCard({ hit, rank, commonLevel = 0, barColor, maxScore, lastQuery, colSearchType }) {
   const highlightTitle = hit.highlight?.title?.[0];
   const contentPreview = hit.content
     ? (hit.content.length > 100 ? hit.content.slice(0, 100) + '…' : hit.content)
@@ -229,7 +229,7 @@ function CompareCard({ hit, commonLevel = 0, barColor, maxScore, lastQuery, colS
         id:    hit.id ?? hit.title ?? '',
         index: 'enterprise-knowledge',
       },
-      page:    { current: 1 },
+      page:    { current: rank },
       session: { id: getSessionId() },
     });
   };
@@ -352,6 +352,7 @@ function CompareView({ lexical, vector, hybrid, lastQuery }) {
                 <p className="text-xs text-center text-gray-400 py-6">결과 없음</p>
               ) : col.hits.map((hit, i) => (
                 <CompareCard
+                  rank={i + 1}
                   key={hit.id ?? hit.title ?? i}
                   hit={hit}
                   commonLevel={getCommonLevel(hit.title)}
@@ -806,6 +807,12 @@ export default function SearchPage() {
   const [facets,         setFacets]         = useState(null);
   const [loading,        setLoading]        = useState(false);
   const [error,          setError]          = useState(null);
+  const [analyticsWarning, setAnalyticsWarning] = useState(false);
+  useEffect(() => {
+    const warn = () => setAnalyticsWarning(true);
+    window.addEventListener('analytics-write-failed', warn);
+    return () => window.removeEventListener('analytics-write-failed', warn);
+  }, []);
   const [showChat,       setShowChat]       = useState(false);
 
   // ── lastQuery: ResultCard / CompareCard의 click 이벤트에서 검색어를 참조하기 위해 별도 보관
@@ -819,6 +826,7 @@ export default function SearchPage() {
     if (!q.trim()) return;
     setLoading(true);
     setError(null);
+    setAnalyticsWarning(false);
     setResults(null);
     setCompareResults(null);
     setFacets(null);
@@ -835,26 +843,14 @@ export default function SearchPage() {
           search(q, 'hybrid',  'enterprise-knowledge', COMPARE_SIZE),
         ]);
 
-        // ── Behavioral Analytics: compare 모드 search 이벤트 (3건 병렬 전송) ──
         const sid = getSessionId();
-        ['lexical', 'vector', 'hybrid'].forEach((st, i) => {
-          const data = [lex, vec, hyb][i];
-          sendAnalyticsEvent('search', {
-            search: {
-              query:        q,
-              search_type:  st,
-              results: {
-                total_results: data.total ?? 0,
-                items: (data.hits ?? []).slice(0, 5).map((hit) => ({
-                  document: { id: hit.id ?? hit.title, index: 'enterprise-knowledge' },
-                  page:     { current: 1 },
-                })),
-              },
-            },
+        sendAnalyticsBatch(['lexical', 'vector', 'hybrid'].map((mode, i) => ({
+          eventType: 'search',
+          payload: {
+            search: { query: q, search_type: mode, results: { total_results: [lex, vec, hyb][i].total } },
             session: { id: sid },
-          });
-        });
-        // ────────────────────────────────────────────────────────────────────
+          },
+        })));
 
         setCompareResults({ lexical: lex.hits, vector: vec.hits, hybrid: hyb.hits });
         tx?.addLabels({
@@ -888,10 +884,6 @@ export default function SearchPage() {
           search_type:  type,
           results: {
             total_results: data.total ?? 0,
-            items: (data.hits ?? []).slice(0, 5).map((hit) => ({
-              document: { id: hit.id ?? hit.title, index: 'enterprise-knowledge' },
-              page:     { current: 1 },
-            })),
           },
         },
         session: { id: getSessionId() },
@@ -995,6 +987,11 @@ export default function SearchPage() {
               </div>
             </form>
 
+            {analyticsWarning && (
+              <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                분석 이벤트 저장을 확인하지 못했습니다. 검색 결과는 계속 이용할 수 있습니다.
+              </p>
+            )}
             {/* ── 에러 ── */}
             {error && (
               <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">

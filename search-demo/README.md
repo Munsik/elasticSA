@@ -582,8 +582,12 @@ npm run dev
 ES_CLOUD_ID=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyQ...
 
 # API Key: Kibana > Stack Management > API Keys > Create API Key
-# 권한: 모든 인덱스 read/write, index 관리 권한
-ES_API_KEY=VuaCfGcBCdbkQm...
+# 검색 및 상태 확인용 키
+ES_API_KEY=
+# 이벤트 전용 키와 매핑 사전 구성 여부
+ES_ANALYTICS_API_KEY=
+ANALYTICS_TEMPLATE_READY=false
+# 시딩 키는 CLI 실행 환경에서만 ES_SEED_API_KEY로 전달하세요.
 
 # =============================================================================
 # Kibana
@@ -628,20 +632,28 @@ PORT=3000
 NODE_ENV=development
 ```
 
-### API Key 생성 방법
+### API 키 분리와 이벤트 수집
 
-```
-Kibana > Stack Management > Security > API Keys > Create API Key
+Kibana의 API Keys에서 용도별 키를 분리합니다. 각 전용 키가 비어 있으면 기존 `ES_API_KEY`를 사용하므로 이 경우에는 해당 기능의 권한이 모두 필요합니다. 아래는 데모에서 사용하는 작업별 권한입니다. 모델과 커넥터 접근은 해당 배포에서 별도로 확인하세요.
 
-권장 권한 (최소 권한 원칙):
-  cluster:   ["monitor"]
-  index:     [{ names: ["enterprise-knowledge"], privileges: ["read", "write", "create_index", "manage"] }]
-  kibana:    [{ spaces: ["*"], base: ["all"] }]
-```
+| 환경 변수 | 대상과 용도 |
+|---|---|
+| `ES_API_KEY` | 검색 대상 `enterprise-knowledge`의 `read`, 상태 확인용 클러스터 `monitor` |
+| `ES_SEED_API_KEY` | CLI 전용. 클러스터 정보 확인과 `enterprise-knowledge`의 매핑 조회, 생성, 색인, refresh, count 작업에 사용합니다. 재생성 시에만 삭제 권한이 필요합니다. |
+| `KIBANA_CHAT_API_KEY` | 대상 Space의 Agent Builder 대화와 선택한 에이전트의 도구 실행에 필요한 권한 |
+| `ES_ANALYTICS_API_KEY` | `rws-search-events-*`만 사용합니다. 기본 모드는 `view_index_metadata`, `create_index`, `create_doc`이 필요합니다. |
 
----
+**기본 모드**에서는 프로세스별로 매월 첫 요청 시 인덱스를 확인하고 없으면 생성합니다. 기존 월별 인덱스와 대시보드는 유지됩니다. 3-way Compare는 검색 이벤트 세 건을 한 번의 Bulk 요청으로 기록합니다. 클릭 순위는 화면 표시 순서로 1부터 시작합니다.
+
+**템플릿 모드**에서는 관리자가 [analytics-template.json](backend/analytics-template.json)의 내용을 본문으로 사용해 `PUT /_index_template/rws-search-events?create=true`를 한 번 실행합니다. 기존 템플릿과의 충돌 여부를 확인하고, 설치 후에만 `ANALYTICS_TEMPLATE_READY=true`로 설정하세요. 새 월별 인덱스는 자동 생성이 허용된 경우 `auto_configure`와 `create_doc`으로 기록할 수 있습니다. 미리 인덱스를 만들어 두면 `create_doc`만 필요합니다. 템플릿 설치 권한은 애플리케이션에 부여하지 않습니다.
+
+`POST /api/analytics/event`는 기존 단건 요청과 `{"events":[...]}` 형식의 1~3건을 모두 받습니다. 입력 오류는 400, 일부 항목 실패는 502, 요청 실패는 503으로 반환합니다. 화면에 경고가 표시되며 검색은 계속됩니다. 일부 성공한 요청은 중복 집계를 피하기 위해 일괄 재전송하지 않습니다. APM에서 `analytics:bulk`와 오류를 확인하세요. 검색어가 이벤트와 APM에 기록되므로 합성 데이터를 사용하세요.
+
+[Bulk API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk) · [인덱스 템플릿](https://www.elastic.co/docs/api/elasticsearch/operation/operation-indices-put-index-template) · [권한](https://www.elastic.co/docs/reference/elasticsearch/security-privileges)
 
 ## 데이터 시딩
+
+기존 `POST /api/seed`는 제거했습니다. 데이터 초기화는 CLI에서만 실행합니다.
 
 아래 명령은 `search-demo/`에서 실행합니다. 전용 데모 환경에서 먼저 대상과 건수를 확인하세요. 미리 보기는 클러스터를 조회하며 쓰지 않습니다.
 
@@ -653,7 +665,7 @@ node seed-data.js --count=1000
 
 기본값은 10만 건입니다. 이미 존재하면 중단합니다. 추가는 `--append`, 삭제 후 재생성은 `--force`로 선택하세요. 재생성은 터미널에서 클러스터 UUID/인덱스명을 입력해야 합니다. 두 작업 모두 새 스크립트가 생성한 [매핑 _meta](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-meta-field)의 `seedOwner` 표시를 확인합니다. 표시가 없는 기존 인덱스는 보존하고 별도 데모 환경을 사용하세요.
 
-오프라인 테스트 · `node --test seed-plan.test.js`
+오프라인 테스트 · `node --test *.test.js`
 
 > **소요 시간**: semantic_text 필드의 임베딩 생성 때문에 기존 100,000건 기준 약 **20~40분** 소요됩니다 (클러스터 사양 및 Inference API 처리 속도에 따라 다름). 청크 크기는 500건으로 설정되어 있습니다.
 

@@ -1,0 +1,23 @@
+{
+  "index_patterns": ["rws-search-events-*"],
+  "template": {
+    "settings": { "number_of_shards": 1, "number_of_replicas": 1 },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "event_type": { "type": "keyword" },
+        "session_id": { "type": "keyword" },
+        "search": { "properties": {
+          "query": { "type": "text", "fields": { "keyword": { "type": "keyword", "ignore_above": 256 } } },
+          "search_type": { "type": "keyword" },
+          "total_results": { "type": "integer" }
+        } },
+        "document": { "properties": {
+          "id": { "type": "keyword" },
+          "index": { "type": "keyword" }
+        } },
+        "click_rank": { "type": "integer" }
+      }
+    }
+  }
+}
