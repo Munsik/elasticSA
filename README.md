@@ -45,9 +45,11 @@ es-hybrid-search-lab/
 
 ## 1. `search-demo` — Enterprise Knowledge Search PoV
 
+**New here?** Start with the [five-minute offline plan](search-demo/README.en.md#plan-offline) or [fifteen-minute demo](search-demo/README.en.md#present-in-fifteen-minutes). The default benchmark plans 20 searches and a sweep plans 30. Verify endpoint access and licensing before live use.
+
 A single-page app that compares **Lexical (BM25)**, **Vector (semantic)**, and **Hybrid (FORK + FUSE + RERANK)** on the same Korean/English enterprise knowledge corpus, while streaming traces to Kibana Observability. An AI chat panel talks to Kibana Agent Builder over the same index.
 
-Full setup, query DSL, APM, and seeding docs: **[`search-demo/README.md`](search-demo/README.md)** (Korean).
+[English setup and evaluation guide](search-demo/README.en.md) · [Korean reference with query examples](search-demo/README.md)
 
 ### Architecture (short)
 
@@ -77,7 +79,7 @@ Prerequisites: Node.js 24 LTS ([Vite 8](https://vite.dev/blog/announcing-vite8))
 
 ```bash
 cd search-demo
-# create .env (see search-demo/README.md — never commit it)
+# create .env (see search-demo/README.en.md — never commit it)
 cd backend && npm ci
 cd ../frontend && npm ci
 cd ..
@@ -92,6 +94,11 @@ Run from `search-demo/` in a dedicated demo deployment. The preview reads cluste
 ```bash
 cd backend
 node seed-data.js --dry-run --count=1000
+```
+
+**Live indexing** · Continue from the same `backend/` directory only after verifying the cluster UUID, index, operation and count. This writes documents and can incur embedding charges. Skip when using an existing dataset.
+
+```bash
 node seed-data.js --count=1000
 ```
 
@@ -105,7 +112,7 @@ Seeding is CLI-only. The old `POST /api/seed` endpoint has been removed. Supply 
 
 **Batch benchmark** — select 일괄 벤치마크 to compare BM25, Vector, fixed RRF and tuned Hybrid. Review the [sample judgments](search-demo/frontend/public/benchmark.ko.json) against indexed titles first. Defaults issue 20 sequential searches and may incur inference charges. Inspect paired nDCG, MRR, Recall and browser p50/p95, then export JSON containing queries and titles. [Instructions in Korean](search-demo/README.md#일괄-벤치마크)
 
-**[Automatic tuning and history](search-demo/README.md#자동-탐색과-실험-이력)** compare 6–7 configurations under an optional p95 ceiling. Review nDCG and latency bars, compare five in-tab runs and validate the chosen settings on held-out queries. Preview the request budget offline with `node search-demo/backend/benchmark.mjs --sweep`. Add `--run` only for live queries against the local backend. CI tests weighted fusion on Elasticsearch 9.6.0 with text-only fixtures.
+**[Automatic tuning and history](search-demo/README.md#자동-탐색과-실험-이력)** compare 6–7 configurations under an optional p95 ceiling. Review nDCG and latency bars, compare five in-tab runs and validate the chosen settings on held-out queries. From `search-demo/backend/`, preview the request budget offline with `node benchmark.mjs --sweep`. Add `--run` only for live queries against the local backend. CI tests weighted fusion on Elasticsearch 9.6.0 with text-only fixtures.
 
 **Presenting the lab** — switch between English and Korean without rerunning queries. Choose a starter and press Search. Inspect parallel retrieval and fusion, then compare Hybrid ranks by title against BM25 and Vector. Use the benchmark scatter plot to compare nDCG with p95. Bubble size reflects the reranking limit or the per-query estimate after you enter both unit prices. Select Present for a simplified view and press Esc to return. Indexed content and the bundled Korean judgments retain their original language.
 
