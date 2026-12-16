@@ -1,0 +1,36 @@
+[
+  {
+    "query": "피싱 의심 메일을 받으면 어디에 신고하나요?",
+    "relevant": [{ "title": "피싱 이메일 신고 방법 및 대응 절차", "grade": 2 }]
+  },
+  {
+    "query": "재택근무 중 VPN 연결이 자꾸 실패해요",
+    "relevant": [
+      { "title": "VPN 접속이 되지 않아요", "grade": 2 },
+      { "title": "GlobalProtect VPN 인증 오류", "grade": 1 },
+      { "title": "VPN 연결 오류 - L2TP 프로토콜 실패", "grade": 1 }
+    ]
+  },
+  {
+    "query": "오후에만 쉬려면 어떤 휴가를 신청해야 하나요?",
+    "relevant": [
+      { "title": "반차/반반차 제도 안내", "grade": 2 },
+      { "title": "연차 휴가 사용 규정 및 신청 방법", "grade": 1 }
+    ]
+  },
+  {
+    "query": "신입사원 첫날 IT 환경 준비",
+    "relevant": [
+      { "title": "신입 직원 IT 환경 설정 체크리스트", "grade": 2 },
+      { "title": "첫날 해야 할 10가지", "grade": 1 },
+      { "title": "업무용 노트북 초기 설정 가이드", "grade": 1 }
+    ]
+  },
+  {
+    "query": "Elasticsearch 샤드 크기를 어떻게 정하나요?",
+    "relevant": [
+      { "title": "ES 샤드 크기 최적화", "grade": 2 },
+      { "title": "Elasticsearch 인덱스 설계 가이드", "grade": 1 }
+    ]
+  }
+]

@@ -1,0 +1,190 @@
+import { useEffect, useRef, useState } from 'react';
+import { Download, Play, Square, Upload } from 'lucide-react';
+import { execute, strategies, summarize, validateSuite } from './benchmark';
+import { benchmarkSearch } from './api/search';
+import { HybridControls } from './HybridLab';
+
+const control = 'rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white hover:border-blue-500 disabled:opacity-50';
+const format = n => n == null ? '—' : n.toFixed(3);
+const ms = n => n == null ? '—' : Math.round(n)+' ms';
+
+function save(result) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({...result, summary:summarize(result)}, null, 2)], {type:'application/json'}));
+  a.download = 'search-benchmark.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+
+function Report({ result, busy }) {
+  const { samples, methods, suite, repeats, k, stopped } = result;
+  const rows = summarize(result);
+  const failures = samples.filter(s=>s.error);
+  const n = rows[0].n;
+  const best = Math.max(...rows.map(row=>row.ndcg ?? -1));
+  const total = suite.length * repeats * methods.length;
+  const unseen = suite.reduce((count,q,i)=>{
+    const trials = samples.filter(s=>s.index===i && !s.error);
+    if (!trials.length) return count;
+    const seen = new Set(trials.flatMap(s=>s.titles));
+    return count + q.relevant.filter(r=>!seen.has(r.title)).length;
+  },0);
+  const variant = methods.find(m=>m.name==='Hybrid')?.tuning;
+  return <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-label="벤치마크 결과">
+    <div className="p-4 flex flex-wrap gap-3 items-center">
+      <div className="mr-auto">
+        <h2 className="font-semibold text-slate-900" role="status">{busy?'실행 중':stopped?'중지됨':failures.length?'일부 실패':'실행 완료'} · {samples.length}/{total} 요청</h2>
+        <div className="text-xs text-slate-500 mt-1 break-all">{result.source} · Top {k} · 공통 성공 {n}/{suite.length*repeats}회</div>
+      </div>
+      <button className={control} disabled={busy || !samples.length} onClick={()=>save(result)}><Download className="inline mr-1" size={15}/>결과 JSON</button>
+    </div>
+    <progress className="block w-full h-1 accent-blue-600" value={samples.length} max={total} aria-label="완료 요청 수" />
+    <div className="overflow-x-auto" tabIndex={0} aria-label="전략별 수치">
+      <table className="w-full whitespace-nowrap text-right tabular-nums text-sm">
+        <thead className="text-xs bg-slate-50 text-slate-600"><tr>
+          {['전략', 'nDCG@'+k, 'MRR@'+k, 'Recall@'+k, 'p50', 'p95', '실패'].map((h,i)=>
+            <th key={h} className={'px-3 py-3 '+(!i?'sticky left-0 bg-slate-50 text-left':'')}>{h}</th>)}
+        </tr></thead>
+        <tbody>{rows.map(row=><tr key={row.name} className="border-t border-slate-100">
+          <th className="sticky left-0 bg-white p-3 text-left">{row.name}</th>
+          <td className={'p-3 '+(row.ndcg===best && best>0?'bg-blue-50 text-blue-800 font-bold':'')}>{format(row.ndcg)}</td>
+          <td className="p-3">{format(row.mrr)}</td><td className="p-3">{format(row.recall)}</td>
+          <td className="p-3">{ms(row.p50)}</td><td className="p-3">{ms(row.p95)}</td>
+          <td className={'p-3 '+(row.failed?'text-red-700 font-bold':'')}>{row.failed}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <div className="px-4 py-3 text-xs text-slate-600 leading-5 space-y-1">
+      {variant && <p>실행한 Hybrid · {variant.fusion.toUpperCase()} {variant.fusion==='rrf' && 'k='+variant.rankConstant} · 가중치 {variant.weights.join(' / ')} · 분기 {variant.branchCandidates} · 후보 {variant.rerankCandidates} · 재정렬 {variant.rerank?'ON':'OFF'}</p>}
+      {failures.length>0 && <p className="text-red-700" role="alert">{failures.length}건 실패 · 비교에서 같은 질의와 회차의 모든 전략을 제외했습니다. 아래에서 오류를 확인하세요.</p>}
+      {!busy && !!n && unseen>0 && <p className="text-amber-800">해당 질문의 결과에 한 번도 등장하지 않은 정답 항목이 {unseen}개입니다. 데이터와 정답 제목이 일치하는지 확인하세요.</p>}
+      {n<20 && <p className="text-amber-800">전략별 공통 표본이 20개 미만입니다. p95는 최댓값에 가까우므로 참고용으로만 보세요.</p>}
+      <p className="sm:hidden">표를 옆으로 밀어 지연 시간과 실패 수를 확인하세요.</p>
+      <details><summary className="cursor-pointer font-semibold">지표 읽는 법</summary>
+        <p>nDCG는 관련성이 높은 문서가 앞에 오는지, MRR은 첫 정답이 얼마나 빨리 나오는지, Recall은 등록한 정답 중 몇 개를 찾았는지 보여줍니다. 1에 가까울수록 좋습니다. 정답 목록에 없는 제목은 0점입니다.</p>
+        <p>시간은 브라우저에서 측정한 요청 왕복 시간입니다. 최초 요청과 캐시 영향도 포함합니다. 95%의 요청이 p95 이내에 끝납니다. 빠를수록 좋습니다.</p>
+      </details>
+    </div>
+    <div className="p-4 border-t">
+      <h3 className="text-sm font-semibold mb-2">질의별 결과와 정답 순위</h3>
+      {suite.map((q,i)=>{
+        const trials = samples.filter(s=>s.index===i);
+        return <details key={q.query} className="border-t py-2 text-sm">
+          <summary className="cursor-pointer break-words">{q.query} <span className="text-xs text-slate-500">· {trials.length}/{methods.length*repeats}건</span>
+            {trials.some(t=>t.error) && <span className="ml-2 text-red-700">실패</span>}</summary>
+          <p className="text-xs my-2 text-slate-600 break-all">정답 · {q.relevant.map(r=>r.title+' ('+r.grade+'점)').join(' · ')}</p>
+          {trials.map(t=><details key={t.round+t.name} className="bg-slate-50 p-2 rounded-md my-1">
+            <summary className="cursor-pointer text-xs">{t.round+1}회 · {t.name} · {t.error || 'nDCG '+format(t.ndcg)+' · '+ms(t.ms)+' · '+t.titles.length+'건'}</summary>
+            <ol className="list-decimal pl-6 pt-2">{t.titles?.map((title,j)=>{
+              const grade=q.relevant.find(r=>r.title===title)?.grade;
+              return <li className={'break-all '+(grade?'text-blue-800 font-semibold':'text-slate-600')} key={j}>{title} {grade && '· '+grade+'점'}</li>;
+            })}</ol>
+          </details>)}
+        </details>;
+      })}
+    </div>
+  </section>;
+}
+
+export default function Benchmark({ tuning, setTuning, busy, setBusy }) {
+  const [suite,setSuite]=useState([]);
+  const [source,setSource]=useState('');
+  const [selected,setSelected]=useState(['BM25','Vector','RRF','Hybrid']);
+  const [k,setK]=useState(10);
+  const [repeats,setRepeats]=useState(1);
+  const [result,setResult]=useState(null);
+  const [error,setError]=useState('');
+  const [reading,setReading]=useState(true);
+  const controller = useRef(null);
+  const file = useRef(null);
+  const all = strategies(tuning);
+  const methods = all.filter(m=>selected.includes(m.name));
+  const count = suite.length*repeats;
+  const total = count*methods.length;
+
+  async function load(input) {
+    setReading(true);
+    setError('');
+    try {
+      if (input?.size > 512000) throw Error('500KB 이하의 JSON 파일을 선택하세요.');
+      const data = input ? JSON.parse(await input.text()) : await (await fetch('/benchmark.ko.json')).json();
+      setSuite(validateSuite(data));
+      setSource(input?.name || '데모 정답 세트');
+    } catch (err) {
+      setSuite([]);
+      setSource('정답 세트 없음');
+      setError(err instanceof SyntaxError ? 'JSON 형식을 확인하세요. 예제 파일을 내려받아 수정할 수 있습니다.' : err.message);
+    } finally { setReading(false); }
+  }
+  useEffect(()=>{ load(); return ()=>controller.current?.abort(); },[]);
+
+  async function start() {
+    if (busy || !total || reading) return;
+    const run = new AbortController();
+    controller.current=run;
+    const config = { suite, methods, repeats, k, source, startedAt:new Date().toISOString() };
+    setError('');
+    setBusy(true);
+    setResult({...config,samples:[]});
+    try {
+      setResult(await execute(config,benchmarkSearch,run.signal,samples=>setResult({...config,samples})));
+    } catch { setError('실행을 마치지 못했습니다. 설정과 백엔드 상태를 확인하세요.'); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="grid grid-cols-1 lg:grid-cols-[20rem_minmax(0,1fr)] gap-5 items-start text-slate-800">
+    <section className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
+      <fieldset disabled={busy || reading} className="min-w-0 space-y-4">
+        <legend className="font-semibold text-base">평가 설정</legend>
+        <div className="mt-3">
+          <p className="text-sm font-semibold break-all">{source} · {suite.length}개 질문</p>
+          <div className="flex flex-wrap gap-2 mt-2 items-center">
+            <input ref={file} className="hidden" type="file" accept=".json" onChange={e=>{const f=e.target.files[0]; if(f) load(f); e.target.value='';}}/>
+            <button className={control} onClick={()=>file.current.click()}><Upload className="inline mr-1" size={14}/>JSON 불러오기</button>
+            <a className="text-xs text-blue-700 underline" download href="/benchmark.ko.json">예제 받기</a>
+            {source!=='데모 정답 세트' && <button className="text-xs underline" onClick={()=>load()}>데모 복원</button>}
+          </div>
+          <details className="mt-2 text-xs"><summary className="cursor-pointer">질문과 정답 확인</summary>
+            {suite.map(q=><div className="mt-2 break-all" key={q.query}><b>{q.query}</b>
+              {q.relevant.map(r=><p className="text-slate-500" key={r.title}>{r.grade}점 · {r.title}</p>)}</div>)}
+          </details>
+        </div>
+        <div className="border-t pt-3">
+          <h3 className="text-sm font-semibold mb-2">비교 전략</h3>
+          {all.map((m,i)=><label key={m.name} className="flex items-center gap-2 py-1.5 text-sm">
+            <input type="checkbox" checked={selected.includes(m.name)} onChange={e=>setSelected(e.target.checked?[...selected,m.name]:selected.filter(n=>n!==m.name))}/>
+            {m.name}<span className="text-xs text-slate-500">{['키워드','의미 검색','기본 RRF · 재정렬 없음','직접 조정'][i]}</span></label>)}
+        </div>
+        <div className="grid grid-cols-2 gap-3 text-sm">
+          <label>평가 깊이<select className={control+' w-full mt-1'} value={k} onChange={e=>setK(+e.target.value)}>
+            {[5,10].map(n=><option key={n} value={n}>Top {n}</option>)}</select></label>
+          <label>반복 횟수<select className={control+' w-full mt-1'} value={repeats} onChange={e=>setRepeats(+e.target.value)}>
+            {[1,2,3,5].map(n=><option key={n} value={n}>{n}회</option>)}</select></label>
+        </div>
+      </fieldset>
+      <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm">
+        <b>검색 {total}회</b> · 재정렬 최대 {selected.includes('Hybrid')&&tuning.rerank?count*tuning.rerankCandidates:0}건
+        <p className="text-xs text-slate-600 mt-1">순차 실행합니다. 임베딩과 재정렬에는 비용이 발생할 수 있습니다.</p>
+      </div>
+      {result && !busy && <p className="text-xs mt-2 text-slate-600">새로 실행하면 이전 결과를 덮어씁니다. 필요한 결과는 JSON으로 저장하세요.</p>}
+      {error && <p className="text-red-700 text-sm mt-3" role="alert">{error}</p>}
+      {busy ? <button className={control+' w-full mt-3 text-red-700'} onClick={()=>controller.current.abort()}><Square className="inline mr-2" size={15}/>실행 중지</button> :
+        <button disabled={!total || reading} className="mt-3 w-full rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 py-3 text-sm font-semibold text-white" onClick={start}>
+          <Play size={15} className="inline mr-2"/>{reading?'읽는 중…':!suite.length?'정답 세트를 불러오세요':total?'벤치마크 실행':'전략을 선택하세요'}</button>}
+    </section>
+    <div className="min-w-0">
+      {selected.includes('Hybrid') && <HybridControls benchmark settings={tuning} change={setTuning} disabled={busy}/>}
+      {result ? <Report result={result} busy={busy}/> :
+        <div className="p-6 rounded-xl bg-white border border-slate-200">
+          <p className="text-xs font-semibold text-blue-700">시작 가이드</p>
+          <h2 className="text-xl font-semibold mt-2 mb-4">어떤 검색 방식이 정답을 더 빨리 찾을까요?</h2>
+          <ol className="list-decimal pl-5 space-y-2 text-sm leading-6">
+            <li>데모 데이터를 색인한 뒤 질문과 정답 제목을 확인하세요.</li>
+            <li>재정렬 효과만 비교하려면 Hybrid를 기본값으로 두고 RRF와 비교하세요.</li>
+            <li>실행 후 질의별 순위를 펼쳐 누락된 정답과 지연 시간을 확인하세요.</li>
+          </ol>
+          <p className="mt-5 text-sm text-slate-600">데모 정답은 예시입니다. 제목이 정확히 일치해야 하며 본문 품질을 판정하지 않습니다. 외부 데이터는 예제와 같은 JSON 형식으로 준비하세요.</p>
+        </div>}
+    </div>
+  </div>;
+}

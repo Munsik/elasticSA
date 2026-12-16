@@ -215,10 +215,39 @@ content (semantic_text)
 
 `backend/src/search.js`에서 검색 요청과 결과를 처리합니다. 세 방식의 `total`은 화면에 반환한 고유 제목 수입니다. Lexical과 Vector는 서버에서 collapse하고, Hybrid는 재정렬된 후보 안에서 같은 제목의 최고 순위 문서를 남깁니다. 따라서 후보 중복이 많으면 요청 수보다 적게 표시될 수 있습니다. 카테고리 집계는 collapse 전 문서 기준입니다.
 
-`POST /api/search`의 `size`는 1~100, `rerankCandidates`는 10, 20, 50(기본), 100 중 선택합니다. 요청한 size가 더 크면 그만큼 후보 수를 늘립니다. 각 FORK 분기는 최대 100건입니다. 예시는 검색어를 직접 표시하고 실제 서버는 [ES|QL 이름 매개변수](https://www.elastic.co/docs/reference/query-languages/esql/esql-rest) `?q`에 바인딩합니다.
+### 일괄 벤치마크
+
+1. 데모 색인 후 **일괄 벤치마크**를 열고 [예제 JSON](frontend/public/benchmark.ko.json)의 질문과 정답을 검토합니다. 기본 5개 질문 × 4개 전략 × 1회로 검색 20회가 발생합니다. 실행 전 검색 수와 최대 재정렬 문서 수를 확인하세요. 임베딩과 재정렬에는 비용이 발생할 수 있습니다.
+2. BM25, Vector, 기본 RRF(재정렬 끔), Hybrid 중 원하는 전략을 선택합니다. 재정렬 효과만 확인하려면 Hybrid 설정을 기본으로 복원하세요. 설정은 검색 실험과 공유됩니다. Top 5 또는 10을 고르고 실행합니다. 전략 순서를 질문과 회차마다 바꿔 순차 실행합니다. 중지하면 후속 요청을 보내지 않습니다. 이미 서버에 도착한 요청은 처리될 수 있습니다.
+3. 질의별 결과를 펼쳐 각 정답의 순위를 확인합니다. JSON에는 질문, 정답, 검색 결과 제목, 설정, 측정값이 들어갑니다. 재실행이나 새로고침 전에 저장하고 공유 전에 민감한 내용을 확인하세요. 질문은 검색 API로 보내며 별도의 클릭 분석 이벤트를 생성하지 않습니다.
+
+사용자 JSON은 500KB 이하로 질문 1~50개, 질문마다 중복 없는 정답 제목 1~100개를 지정합니다. grade 2는 직접 관련, 1은 부분 관련입니다. 데모는 제목으로 중복을 제거하므로 제목이 정확히 일치할 때만 채점합니다. 무작위 색인에 정답 제목이 없는 경우와 미등록 제목은 0점입니다. 예제는 동작 확인용이며 실제 평가 전 색인과 정답을 대조하세요.
+
+[Elastic 순위 평가 지표](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-rank-eval)를 참고해 DSL과 ES|QL 결과를 브라우저에서 채점합니다. nDCG는 이득 2^grade − 1과 로그 할인을 적용하며 MRR은 첫 정답 순위의 역수 평균, Recall은 등록한 전체 정답 중 찾은 비율입니다. 같은 질문과 회차에서 선택한 전략이 모두 성공한 경우만 집계하며 정상적인 빈 결과는 포함합니다. p50과 p95는 최초 요청과 캐시 영향을 포함한 브라우저 왕복 시간의 최근접 순위 백분위수입니다. 소수 표본으로 운영 지연 시간을 예측하기 어렵습니다.
+
+### 하이브리드 실험실
+
+1. Hybrid에서 검색어를 입력하고 실행하면 첫 결과가 A가 됩니다. 3-way에서는 Hybrid 열만 비교합니다.
+2. **설정 열기**에서 재정렬을 끄고 같은 검색어로 두 번 실행해 결합 방식만 비교해 보세요. 예를 들어 기본 RRF로 실행하고 **B를 기준으로**를 누른 뒤 Linear를 선택합니다. 키워드·의미 프리셋은 가중치만, Linear 버튼은 결합 방식만 바꿉니다. 기본 버튼은 설정 전체를 초기화합니다.
+3. 문서 제목을 펼쳐 본문을 확인하고 0(무관), 1(관련), 2(매우 관련)를 선택합니다. 같은 제목이라도 ID가 다르면 별도 문서입니다.
+4. **JSON 저장**은 검색어, 설정, 실행한 ES|QL, 문서 ID 순서와 평가를 포함합니다. 본문은 제외합니다. 검색어나 결과 수가 달라지면 새 실험이 시작됩니다. 페이지를 새로 고치면 기록이 사라집니다.
+
+두 결과의 문서 합집합에 대한 평가가 끝나면 같은 이상적 순위를 기준으로 nDCG를 계산합니다. 이득은 `2^grade - 1`, 할인은 `log2(rank + 1)`입니다. 모두 0이면 미정으로 둡니다. Hybrid는 상위 10건, 3-way는 5건입니다. 후보 밖의 관련 문서는 측정할 수 없고, B가 바뀌면 평가 대상과 기준 점수도 달라질 수 있습니다. 시간은 백엔드의 ES|QL 호출 1회 기준이며 과금 토큰이나 p95가 아닙니다.
+
+| 요청 옵션 | 값과 기본값 |
+|---|---|
+| `fusion` | `rrf` 기본, `linear`는 분기별 minmax 적용 |
+| `weights` | 제목·본문·의미 순서, 각 0.1~5, 기본 [1,1,1] |
+| `rankConstant` | RRF 전용 정수 1~100, 기본 60 |
+| `branchCandidates` | 20, 50, 100(기본), 200 |
+| `rerankCandidates` | 결합 후 상한 10, 20, 50(기본), 100. 최소 요청 size 보장 |
+| `rerank` | 기본 true. false는 재정렬 호출만 생략하며 의미 검색은 유지 |
+| `size` | 1~100, 기본 10 |
+
+`POST /api/search` 예시입니다. [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse)의 가중치와 Linear 지원 여부는 배포 버전에서 확인하세요. 기본값은 기존 `| FUSE`를 유지합니다. 검색어는 [ES|QL 이름 매개변수](https://www.elastic.co/docs/reference/query-languages/esql/esql-rest) `?q`로 전달됩니다.
 
 ```json
-{"query":"온보딩","searchType":"hybrid","size":10,"rerankCandidates":20}
+{"query":"온보딩","searchType":"hybrid","fusion":"linear","weights":[0.5,1,2],"branchCandidates":100,"rerankCandidates":20,"rerank":false}
 ```
 
 `backend/`에서 `node --test *.test.js`로 오프라인 테스트를 실행합니다. 실제 배포에서는 동일 질의 집합으로 nDCG@10, p95 지연 시간과 과금 토큰을 측정해 후보 수를 정하세요.
@@ -354,7 +383,7 @@ FORK
 
 #### FUSE — Reciprocal Rank Fusion (RRF)
 
-FORK의 세 결과를 **RRF 알고리즘**으로 병합합니다.
+기본 설정에서는 FORK의 세 결과를 **RRF 알고리즘**으로 병합합니다. 가중치 설정 시 각 분기의 기여도에 해당 가중치를 곱합니다.
 
 $$\text{RRF\_score}(d) = \sum_{i=1}^{3} \frac{1}{k + \text{rank}_i(d)}$$
 
@@ -370,14 +399,14 @@ RERANK "query" ON content_text WITH {"inference_id": "my-jina-reranker"}
 
 - **Bi-Encoder(벡터 검색)와의 차이**: Bi-Encoder는 질의와 문서를 각각 독립 인코딩하여 코사인 유사도를 계산합니다. Cross-Encoder는 (질의, 문서) 쌍을 함께 입력하여 더 정교한 관련도 점수를 산출합니다.
 - `my-jina-reranker`: Jina Reranker 모델 (Kibana > Machine Learning > Trained Models에서 사전 배포 필요)
-- RERANK는 RRF 결과를 받아 최종 순위를 재조정합니다 (계산 비용이 크므로 Top-N에만 적용)
+- RERANK는 RRF 결과를 받아 최종 순위를 재조정합니다 (기본 상위 50건에 적용)
 
 **파이프라인 흐름 요약**:
 
 ```
 FORK (3개 브랜치 병렬)
   → 합산 후보 문서: 최대 30건 (각 브랜치 Top-10 가정)
-  → FUSE (RRF): 순위 기반 점수 통합 → Top-10 선별
+  → FUSE (RRF): 순위 기반 점수 통합 → 기본 상위 50건 선별
   → 상위 50건 RERANK (Cross-Encoder): 최종 관련도로 재정렬
   → 점수순 50건에서 같은 제목을 제거한 뒤 기본 최대 10건 반환
 ```
@@ -753,7 +782,7 @@ Real User Monitoring (RUM) 섹션:
 |---|---|---|
 | Lexical | 초록 | BM25 `multi_match` + `fuzziness: AUTO` + 하이라이팅 |
 | Vector | 보라 | `match` 쿼리 (kNN 의미론적 검색) |
-| Hybrid | 파랑 | ES|QL FORK + FUSE(RRF) + RERANK |
+| Hybrid | 파랑 | ES|QL FORK + FUSE(RRF 또는 Linear) + 선택적 RERANK |
 | 3-way 비교 | 주황 | 세 방식을 동시 실행, 3열 나란히 비교 |
 
 ### 3-way 비교 모드 공통 문서 표시
