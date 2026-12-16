@@ -632,7 +632,7 @@ function ChatPanel({ onClose }) {
             setMessages((prev) => {
               const next = [...prev];
               const last = { ...next[next.length - 1] };
-              if (last?.streaming) last.text += data.text;
+              if (last?.streaming) last.text = data.replace ? data.text : last.text + data.text;
               next[next.length - 1] = last;
               return next;
             });
@@ -1025,7 +1025,7 @@ export default function SearchPage() {
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <p className="text-sm text-gray-500">
-                    <span className="font-semibold text-gray-800">{results.total}</span>개 결과
+                    <span className="font-semibold text-gray-800">{results.total}</span>개 표시
                     {results.took != null && (
                       <span className="ml-2 text-gray-400">· {results.took}ms</span>
                     )}

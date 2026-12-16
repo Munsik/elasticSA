@@ -97,7 +97,11 @@ node seed-data.js --count=1000
 
 기본값은 10만 건입니다. 이미 존재하면 중단합니다. 추가는 `--append`, 삭제 후 재생성은 `--force`로 선택하세요. 재생성은 터미널에서 클러스터 UUID/인덱스명을 입력해야 합니다. 두 작업 모두 새 스크립트가 생성한 [매핑 _meta](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-meta-field)의 `seedOwner` 표시를 확인합니다. 표시가 없는 기존 인덱스는 보존하고 별도 데모 환경을 사용하세요.
 
-오프라인 테스트 · `node --test seed-plan.test.js`
+오프라인 테스트 · `node --test *.test.js`
+
+벡터 검색은 `semantic_text` 필드에 `match`를 사용합니다. Hybrid는 분기당 최대 100건을 병합하고 기본 상위 50건을 재정렬합니다. API의 `rerankCandidates`로 10, 20, 50, 100을 비교할 수 있습니다. `total`은 반환된 고유 제목 수입니다. 채팅은 Agent Builder SSE를 사용합니다.
+
+[FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 UI 검색 모드: Lexical, Vector, Hybrid, **3-way 비교**. 헤더의 APM 에러 시뮬레이션 버튼으로 Observability 시연이 가능합니다.
 

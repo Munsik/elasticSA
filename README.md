@@ -97,7 +97,11 @@ node seed-data.js --count=1000
 
 Default count is 100,000. Existing indices stop the run. Use `--append` to add documents or `--force` to delete and recreate after typing the cluster UUID/index in a terminal. Both require the new [mapping _meta](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/mapping-meta-field) marker `seedOwner`. Preserve unmarked legacy indices and use a separate demo deployment.
 
-Offline tests · `node --test seed-plan.test.js`
+Offline tests · `node --test *.test.js`
+
+Vector search uses `match` on `semantic_text`. Hybrid fuses up to 100 rows per branch and reranks the top 50 by default. Set `rerankCandidates` to 10, 20, 50 or 100 in the API. The window grows to at least the requested size (1–100). `total` counts returned distinct titles. Chat streams live Agent Builder events.
+
+[FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 Search modes in the UI: Lexical, Vector, Hybrid, and **3-way compare**. The header also has APM error-simulation buttons for Observability demos.
 
