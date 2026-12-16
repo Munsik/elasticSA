@@ -31,6 +31,14 @@ try {
     await page.goto('http://127.0.0.1:4173/');
     const button = name => page.getByRole('button',{name});
     const search = page.getByRole('button',{name:'검색',exact:true});
+    await button('English').click();
+    await button(/First day onboarding/).click();
+    assert.equal(await page.getByRole('textbox',{name:'Query'}).inputValue(),'First day onboarding');
+    await button(/^FUSE/).click();
+    await page.getByText(/semantic weights/).waitFor();
+    assert.equal(calls.length,0);
+    await page.getByRole('button',{name:/^Hybrid .*BM25/}).click();
+    await button('한국어').click();
     await page.getByPlaceholder(/검색어를 입력/).fill('휴가');
     await search.click();
     await page.getByText('A · 기준').waitFor();
@@ -44,6 +52,8 @@ try {
     assert.equal(calls[1].fusion,'linear');
     assert.equal(calls[1].rerank,false);
     assert.equal(calls[1].rerankCandidates,20);
+    await page.getByText('↑ 1',{exact:true}).waitFor();
+    await page.getByText('↓ 1',{exact:true}).waitFor();
     await page.getByLabel('a 관련성').selectOption('0');
     await page.getByLabel('b 관련성').selectOption('2');
     await page.getByText('nDCG@10 1.000').waitFor();
@@ -58,6 +68,12 @@ try {
     assert.equal(calls.length,5);
     assert.equal(calls.find(x=>x.size===5 && x.searchType==='hybrid').fusion,'linear');
     assert.equal(await page.getByText('B · 최근').count(),0);
+    await page.getByText(/BM25 #2/).waitFor();
+    await button('발표 모드').click();
+    await button('발표 종료').waitFor();
+    assert.equal(await page.getByText('A · 기준').isVisible(),false);
+    await button('발표 종료').click();
+    await page.getByText('A · 기준').waitFor();
     await button('일괄 벤치마크').click();
     const bench = page.getByTestId('benchmark');
     const upload = data => bench.locator('input[type=file]').setInputFiles({
@@ -78,6 +94,17 @@ try {
     assert.equal(calls[8].fusion,'linear');
     await bench.getByText('0.631',{exact:true}).first().waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+    await button('English').click();
+    await bench.getByText('Quality, latency and cost').waitFor();
+    await bench.getByText('Estimate cost with unit prices').click();
+    await bench.getByLabel('Per semantic query').fill('2');
+    await bench.getByLabel('Per rerank candidate').fill('1');
+    await bench.getByRole('button',{name:'Select Vector',exact:true}).focus();
+    await page.keyboard.press('Enter');
+    await bench.getByText(/Est. per query 2/).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+    await button('한국어').click();
+    assert.equal(calls.length,9);
     const report = page.waitForEvent('download');
     await button('결과 JSON').click();
     assert.equal((await report).suggestedFilename(),'search-benchmark.json');
@@ -91,6 +118,7 @@ try {
     await bench.getByText(/실행 완료 · 6.6/).waitFor();
     await bench.getByText('기준 실험 대비 변화').waitFor();
     await bench.getByText('p95 · 짧을수록 좋음').waitFor();
+    await bench.getByText(/Hybrid 기준 대비/).waitFor();
     await button('추천 설정 적용').click();
     assert.equal(await bench.getByLabel('Hybrid 자동 탐색').isChecked(),false);
     await bench.getByLabel('표시할 결과').selectOption({index:1});

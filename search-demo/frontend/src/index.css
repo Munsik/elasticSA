@@ -10,3 +10,9 @@ em {
   border-radius: 2px;
   padding: 0 2px;
 }
+
+:focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 3px;
+}
+button:disabled { cursor: not-allowed; }
