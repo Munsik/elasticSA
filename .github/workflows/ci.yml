@@ -36,3 +36,23 @@ jobs:
           cd frontend
           npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
           node lab-smoke.mjs
+
+  elasticsearch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Run fusion queries on a disposable Elasticsearch node
+        run: |
+          docker run -d --name lab-es -p 127.0.0.1:19200:9200 \
+            -e discovery.type=single-node -e xpack.security.enabled=false \
+            -e xpack.license.self_generated.type=trial -e ES_JAVA_OPTS="-Xms1g -Xmx1g" \
+            docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+          trap 'docker rm -f lab-es' EXIT
+          curl -fsS --retry 35 --retry-delay 3 --retry-all-errors 'http://127.0.0.1:19200/_cluster/health?wait_for_status=yellow'
+          node search-demo/backend/fusion-smoke.mjs
