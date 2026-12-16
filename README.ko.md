@@ -105,6 +105,10 @@ node seed-data.js --count=1000
 
 **[일괄 벤치마크](search-demo/README.md#일괄-벤치마크)**에서 BM25, Vector, 기본 RRF, 조정한 Hybrid의 nDCG·MRR·Recall과 왕복 시간 p50·p95를 비교합니다. 예제의 정답 제목이 색인에 있는지 먼저 확인하세요. 기본 실행은 검색 20회이며 추론 비용이 발생할 수 있습니다.
 
+**[자동 탐색과 실험 이력](search-demo/README.md#자동-탐색과-실험-이력)**에서 가중치와 후보 수 조합을 비교합니다. nDCG와 p95 그래프, 최근 5건의 변화량을 확인하고 별도 질문으로 재검증하세요. `node search-demo/backend/benchmark.mjs --sweep`으로 실행량을 미리 확인할 수 있습니다.
+
+**[고객 데모 진행 순서](search-demo/README.md#고객-데모-진행-순서)**에서 한·영 전환, 검색 경로, 순위 변화, 비용 산점도 및 전체 화면 발표 방법을 확인하세요.
+
 [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 UI 검색 모드: Lexical, Vector, Hybrid, **3-way 비교**. 헤더의 APM 에러 시뮬레이션 버튼으로 Observability 시연이 가능합니다.

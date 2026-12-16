@@ -1,11 +1,14 @@
+import { useText } from '../locale';
 import { lazy, Suspense, useState, useRef, useEffect } from 'react';
 import { Search, Zap, Database, Brain, Send, X, MessageSquare, ChevronDown, BarChart3, Star, Bug, AlertTriangle, CheckCircle } from 'lucide-react';
 import { apm } from '@elastic/apm-rum';
 import { HybridControls, Experiment } from '../HybridLab';
 import { defaults, record, snapshot } from '../experiment';
-import ReactMarkdown from 'react-markdown';
+import { Language } from '../locale';
+import { Toolbar, Pipeline, Launch, Shift, usePresentation } from '../Guide';
 import { search, sendAnalyticsBatch, sendAnalyticsEvent } from '../api/search';
 
+const ReactMarkdown = lazy(()=>import('react-markdown'));
 const Benchmark = lazy(() => import('../BenchmarkPanel'));
 
 // =============================================================================
@@ -24,6 +27,11 @@ function getSessionId() {
 // =============================================================================
 // PoV 추천 검색어 (오른쪽 사이드바에 표시)
 // =============================================================================
+const EXAMPLES_EN = [
+  'I cannot sign in after my password expired', 'How do I secure my account?',
+  'I received a suspicious email', 'First day checklist for a new employee',
+  'Check leave balance and request a half day', 'How to report a security incident',
+];
 const SUGGESTIONS = [
   '비밀번호가 만료되어 로그인이 안 돼요',        // Lexical 우세 — 정확한 키워드 일치
   '계정 보안을 강화하고 싶어요',                 // Vector 우세 — "MFA·비밀번호 정책" 의미론적 탐색
@@ -109,6 +117,7 @@ function ScoreBar({ score, maxScore, colorClass = 'bg-blue-400' }) {
 // lastQuery / searchType을 prop으로 받아 클릭 이벤트 전송에 활용합니다.
 // =============================================================================
 function ResultCard({ hit, index: idx, searchType, maxScore, lastQuery }) {
+  const tr=useText();
   const [expanded, setExpanded] = useState(false);
 
   const highlightTitle   = hit.highlight?.title?.[0];
@@ -145,7 +154,7 @@ function ResultCard({ hit, index: idx, searchType, maxScore, lastQuery }) {
         <h3
           className="font-semibold text-gray-900 leading-snug"
           // eslint-disable-next-line react/no-danger
-          dangerouslySetInnerHTML={{ __html: highlightTitle || hit.title || '(제목 없음)' }}
+          dangerouslySetInnerHTML={{ __html: highlightTitle || hit.title || tr("(제목 없음)", "(Untitled)") }}
         />
         <span className="text-xs text-gray-400 shrink-0 mt-0.5">
           #{idx + 1} · {hit.score?.toFixed(4)}
@@ -187,7 +196,7 @@ function ResultCard({ hit, index: idx, searchType, maxScore, lastQuery }) {
               className="mt-1 text-xs text-blue-500 hover:text-blue-700 flex items-center gap-0.5"
             >
               <ChevronDown className={`w-3 h-3 transition-transform ${expanded ? 'rotate-180' : ''}`} />
-              {expanded ? '접기' : '더 보기'}
+              {expanded ? tr("접기", "Collapse") : tr("더 보기", "Read more")}
             </button>
           )}
         </>
@@ -196,7 +205,7 @@ function ResultCard({ hit, index: idx, searchType, maxScore, lastQuery }) {
       {/* hybrid: highlight 미지원 안내 */}
       {searchType === 'hybrid' && (
         <p className="mt-1 text-xs text-gray-400 italic">
-          * Hybrid(ES|QL) 검색은 하이라이트를 지원하지 않습니다.
+          {tr("* Hybrid(ES|QL) 검색은 하이라이트를 지원하지 않습니다.", "* This Hybrid query returns plain text.")}
         </p>
       )}
     </div>
@@ -207,7 +216,8 @@ function ResultCard({ hit, index: idx, searchType, maxScore, lastQuery }) {
 // 3-way 비교용 컴팩트 카드
 // commonLevel: 0 = 단독, 2 = 2가지 방식 공통 (amber), 3 = 3가지 모두 공통 (blue)
 // =============================================================================
-function CompareCard({ hit, rank, commonLevel = 0, barColor, maxScore, lastQuery, colSearchType }) {
+function CompareCard({ movement, hit, rank, commonLevel = 0, barColor, maxScore, lastQuery, colSearchType }) {
+  const tr=useText();
   const highlightTitle = hit.highlight?.title?.[0];
   const contentPreview = hit.content
     ? (hit.content.length > 100 ? hit.content.slice(0, 100) + '…' : hit.content)
@@ -248,7 +258,7 @@ function CompareCard({ hit, rank, commonLevel = 0, barColor, maxScore, lastQuery
         <h4
           className="font-medium text-gray-900 leading-snug text-xs flex-1"
           // eslint-disable-next-line react/no-danger
-          dangerouslySetInnerHTML={{ __html: highlightTitle || hit.title || '(제목 없음)' }}
+          dangerouslySetInnerHTML={{ __html: highlightTitle || hit.title || tr("(제목 없음)", "(Untitled)") }}
         />
         <div className="flex items-center gap-0.5 shrink-0">
           {commonLevel >= 2 && <Star className={`w-3 h-3 ${starStyle}`} />}
@@ -256,6 +266,7 @@ function CompareCard({ hit, rank, commonLevel = 0, barColor, maxScore, lastQuery
         </div>
       </div>
 
+      {movement}
       {/* 스코어 바 */}
       <div className="mb-1.5">
         <ScoreBar score={hit.score ?? 0} maxScore={maxScore} colorClass={barColor} />
@@ -273,6 +284,7 @@ function CompareCard({ hit, rank, commonLevel = 0, barColor, maxScore, lastQuery
 // 3-way 비교 뷰
 // =============================================================================
 function CompareView({ lexical, vector, hybrid, lastQuery }) {
+  const tr=useText();
   const titleSetCount = new Map();
   for (const titleSet of [
     new Set(lexical.map((h) => h.title)),
@@ -331,13 +343,13 @@ function CompareView({ lexical, vector, hybrid, lastQuery }) {
           {count3 > 0 && (
             <div className="flex items-center gap-1.5 text-xs text-blue-700 bg-blue-50 border border-blue-300 rounded-lg px-3 py-1.5">
               <Star className="w-3 h-3 fill-blue-500 text-blue-500" />
-              <span><strong>{count3}개</strong> — 3가지 모두 공통 (파란색)</span>
+              <span><strong>{count3}{tr("개", "")}</strong> {tr("— 3가지 모두 공통 (파란색)", "— shared by all three")}</span>
             </div>
           )}
           {count2 > 0 && (
             <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
               <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
-              <span><strong>{count2}개</strong> — 2가지 방식 공통 (노란색)</span>
+              <span><strong>{count2}{tr("개", "")}</strong> {tr("— 2가지 방식 공통 (노란색)", "— shared by two")}</span>
             </div>
           )}
         </div>
@@ -349,13 +361,19 @@ function CompareView({ lexical, vector, hybrid, lastQuery }) {
           <div key={col.key}>
             <div className={`flex items-center justify-between px-3 py-2 rounded-lg border mb-2 ${col.headerBg}`}>
               <span className={`text-xs font-semibold ${col.labelColor}`}>{col.label}</span>
-              <span className="text-xs text-gray-400">{col.hits.length}건</span>
+              <span className="text-xs text-gray-400">{col.hits.length}{tr("건", "")}</span>
             </div>
             <div className="space-y-2">
               {col.hits.length === 0 ? (
-                <p className="text-xs text-center text-gray-400 py-6">결과 없음</p>
+                <p className="text-xs text-center text-gray-400 py-6">{tr("결과 없음", "No results")}</p>
               ) : col.hits.map((hit, i) => (
                 <CompareCard
+                  movement={col.key==='hybrid' && <div className="flex flex-wrap gap-2 text-xs my-2">
+                    {[[lexical,'BM25'],[vector,'Vector']].map(([hits,label])=>{
+                      const rank=hits.findIndex(h=>h.title===hit.title)+1;
+                      return <span key={label}>{label} {rank?'#'+rank:'–'} <Shift from={rank||null} to={i+1}/></span>;
+                    })}
+                  </div>}
                   rank={i + 1}
                   key={hit.id ?? hit.title ?? i}
                   hit={hit}
@@ -378,13 +396,14 @@ function CompareView({ lexical, vector, hybrid, lastQuery }) {
 // 카테고리 분포 패널
 // =============================================================================
 function FacetsPanel({ facets }) {
+  const tr=useText();
   if (!facets?.categories?.length) return null;
   const max = facets.categories[0]?.count ?? 1;
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-4 mt-4">
       <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
-        카테고리 분포
+        {tr("카테고리 분포", "Categories")}
       </h2>
       <ul className="space-y-1.5">
         {facets.categories.map((cat) => (
@@ -426,6 +445,7 @@ const ERROR_SCENARIOS = [
 ];
 
 function ErrorTestPanel() {
+  const tr=useText();
   const [open,    setOpen]    = useState(false);
   const [result,  setResult]  = useState(null);
   const [running, setRunning] = useState(null);
@@ -480,7 +500,7 @@ function ErrorTestPanel() {
         }`}
       >
         <Bug className="w-3.5 h-3.5" />
-        에러 시뮬레이션
+        {tr("에러 시뮬레이션", "Simulate error")}
       </button>
 
       {open && (
@@ -489,7 +509,7 @@ function ErrorTestPanel() {
           <div className="flex items-center justify-between px-4 py-3 bg-red-50 border-b border-red-100">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-red-500" />
-              <span className="text-sm font-semibold text-red-700">APM 에러 추적 데모</span>
+              <span className="text-sm font-semibold text-red-700">{tr("APM 에러 추적 데모", "APM error demo")}</span>
             </div>
             <button onClick={() => setOpen(false)} className="text-gray-400 hover:text-gray-600">
               <X className="w-4 h-4" />
@@ -497,12 +517,12 @@ function ErrorTestPanel() {
           </div>
 
           <p className="px-4 pt-3 pb-1 text-xs text-gray-500">
-            프론트엔드 에러를 발생시켜 Kibana APM &gt; <strong>search-demo-frontend</strong> &gt; Errors에서 확인하세요.
+            {tr("프론트엔드 에러를 발생시켜 Kibana APM >", "Trigger a frontend error and open Kibana APM > ")} <strong>search-demo-frontend</strong> {tr("> Errors에서 확인하세요.", " > Errors.")}
           </p>
 
           {/* 시나리오 목록 */}
           <ul className="px-3 py-2 space-y-1">
-            {ERROR_SCENARIOS.map((s) => (
+            {ERROR_SCENARIOS.map((s,i) => (
               <li key={s.id}>
                 <button
                   onClick={() => run(s)}
@@ -510,11 +530,11 @@ function ErrorTestPanel() {
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50 group"
                 >
                   <span className="text-sm font-medium text-gray-800 group-hover:text-red-700 block">
-                    {s.label}
+                    {tr(s.label,['JS runtime error',s.label,'Business error'][i])}
                   </span>
-                  <p className="text-xs text-gray-400 mt-0.5">{s.desc}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{tr(s.desc,['Capture a null reference','Trigger the RUM global handler','Simulate a search failure'][i])}</p>
                   {running === s.id && (
-                    <p className="text-xs text-blue-500 mt-0.5 animate-pulse">실행 중…</p>
+                    <p className="text-xs text-blue-500 mt-0.5 animate-pulse">{tr("실행 중…", "Running…")}</p>
                   )}
                 </button>
               </li>
@@ -527,7 +547,7 @@ function ErrorTestPanel() {
               result.ok ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'
             }`}>
               <CheckCircle className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${result.ok ? 'text-green-500' : 'text-red-500'}`} />
-              <span>{result.message}</span>
+              <span>{tr(result.message,'Check the Errors tab in Kibana APM.')}</span>
             </div>
           )}
         </div>
@@ -560,8 +580,9 @@ function ErrorTestPanel() {
 // (distributed tracing: traceparent 헤더로 RUM ↔ Node.js APM 연결)
 // =============================================================================
 function ChatPanel({ onClose }) {
+  const tr=useText();
   const [messages, setMessages]             = useState([
-    { role: 'assistant', text: '안녕하세요! 사내 지식 검색 AI 어시스턴트입니다. 무엇이든 물어보세요.' },
+    { role: 'assistant', text: tr("안녕하세요! 사내 지식 검색 AI 어시스턴트입니다. 무엇이든 물어보세요.", "Hello! Ask me about your organization’s knowledge base.") },
   ]);
   const [input,          setInput]          = useState('');
   const [loading,        setLoading]        = useState(false);
@@ -694,13 +715,13 @@ function ChatPanel({ onClose }) {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 w-96 h-[560px] bg-white border border-gray-200 rounded-xl shadow-2xl flex flex-col z-50">
+    <div className="fixed bottom-4 right-4 w-96 max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100dvh-2rem)] bg-white border border-gray-200 rounded-xl shadow-2xl flex flex-col z-50">
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-blue-600 rounded-t-xl">
         <div className="flex items-center gap-2 text-white">
           <MessageSquare className="w-4 h-4" />
-          <span className="font-medium text-sm">AI 어시스턴트</span>
+          <span className="font-medium text-sm">{tr("AI 어시스턴트", "AI assistant")}</span>
         </div>
-        <button onClick={onClose} className="text-blue-200 hover:text-white">
+        <button aria-label={tr('채팅 닫기','Close chat')} onClick={onClose} className="text-blue-200 hover:text-white">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -721,7 +742,7 @@ function ChatPanel({ onClose }) {
                 <span className="whitespace-pre-wrap">{msg.text}</span>
               ) : (
                 <div className="prose prose-sm prose-gray max-w-none prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-headings:my-1 prose-pre:my-1 prose-code:text-xs prose-code:bg-gray-200 prose-code:px-1 prose-code:rounded prose-pre:bg-gray-700 prose-pre:text-gray-100">
-                  <ReactMarkdown>{msg.text}</ReactMarkdown>
+                  <Suspense fallback={msg.text}><ReactMarkdown>{msg.text}</ReactMarkdown></Suspense>
                 </div>
               )}
               {msg.streaming && <span className="animate-pulse ml-1">▋</span>}
@@ -738,7 +759,7 @@ function ChatPanel({ onClose }) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
-            placeholder="메시지를 입력하세요..."
+            placeholder={tr("메시지를 입력하세요...", "Type a message…")}
             disabled={loading}
             className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-50"
           />
@@ -768,15 +789,16 @@ const SUGGESTION_HINTS = [
 ];
 
 function SuggestionsPanel({ onSelect }) {
+  const tr=useText();
   return (
     <aside className="w-full">
       <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-4">
         <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
-          추천 검색어
+          {tr("추천 검색어", "Example queries")}
         </h2>
-        <p className="text-xs text-gray-400 mb-3">클릭하면 검색이 실행됩니다</p>
+        <p className="text-xs text-gray-400 mb-3">{tr("선택한 뒤 검색을 누르세요", "Choose a query, then press Search.")}</p>
         <ul className="space-y-2">
-          {SUGGESTIONS.map((s, i) => {
+          {tr(SUGGESTIONS,EXAMPLES_EN).map((s, i) => {
             const hint = SUGGESTION_HINTS[i];
             return (
               <li key={s}>
@@ -785,7 +807,7 @@ function SuggestionsPanel({ onSelect }) {
                   className="w-full text-left rounded-lg px-3 py-2 hover:bg-blue-50 transition-colors group"
                 >
                   <span className={`text-xs font-medium px-1.5 py-0.5 rounded mr-1.5 ${hint.color}`}>
-                    {hint.label}
+                    {tr(hint.label,['Lexical','Vector','Lexical','Hybrid','Lexical','Compare'][i])}
                   </span>
                   <span className="text-sm text-gray-700 group-hover:text-blue-600 leading-snug">
                     {s}
@@ -804,6 +826,18 @@ function SuggestionsPanel({ onSelect }) {
 // 메인 SearchPage
 // =============================================================================
 export default function SearchPage() {
+  const [language,setLanguage]=useState(()=>{try { return localStorage.getItem('lab-language')==='en'?'en':'ko'; } catch { return 'ko'; }});
+  return <Language.Provider value={language}><SearchLab language={language} setLanguage={setLanguage}/></Language.Provider>;
+}
+
+function SearchLab({language,setLanguage}) {
+  const tr=useText();
+  const [present,toggle]=usePresentation();
+  const queryRef=useRef(null);
+  useEffect(()=>{
+    document.documentElement.lang=language;
+    try { localStorage.setItem('lab-language',language); } catch {}
+  },[language]);
   const [query,          setQuery]          = useState('');
   const [searchType,     setSearchType]     = useState('hybrid');
   const [results,        setResults]        = useState(null);
@@ -918,31 +952,21 @@ export default function SearchPage() {
   const handleSuggestionClick = (suggestion) => {
     if (loading) return;
     setQuery(suggestion);
-    doSearch(suggestion, searchType);
+    queryRef.current.focus();
   };
 
   const maxScore = results?.hits?.[0]?.score ?? 1;
 
+  const lastRun = (compareResults || (results && searchType==='hybrid')) && (experiment?.current || experiment?.base);
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className={`${isCompare ? 'max-w-7xl' : 'max-w-6xl'} mx-auto px-4 py-10`}>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <div className={present?'mx-auto max-w-screen-2xl p-4 sm:px-10':'max-w-7xl mx-auto px-4 py-6'}>
+        <Toolbar language={language} setLanguage={setLanguage} present={present} toggle={toggle}>
+          {!present && !benchmarkMode && <div className="hidden lg:block"><ErrorTestPanel /></div>}
+        </Toolbar>
 
-        {/* ── 헤더 ── */}
-        <div className="relative text-center mb-8">
-          <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-1 sm:px-28">
-            Enterprise Knowledge Search
-          </h1>
-          <p className="text-gray-500 text-sm">
-            Elastic Hybrid Search Demo · BM25 + Jina v5 Semantic
-          </p>
-          <div className="mt-3 sm:mt-0 sm:absolute sm:top-0 sm:right-0">
-            <ErrorTestPanel />
-          </div>
-        </div>
-
-        {/* ── 레이아웃: 검색 영역 + 사이드바 ── */}
-        <div className="flex justify-center mb-5 gap-1" role="group" aria-label="실험 모드">
-          {['검색 실험','일괄 벤치마크'].map((label,i) => (
+        <div className="flex justify-center mb-5 gap-1" role="group" aria-label={tr("실험 모드", "Workspace")}>
+          {[tr("검색 실험", "Search lab"),tr("일괄 벤치마크", "Benchmark")].map((label,i) => (
             <button key={label} aria-pressed={benchmarkMode===Boolean(i)} disabled={loading || benchmarkBusy}
               className={'rounded-lg px-4 py-3 text-sm font-semibold '+(benchmarkMode===Boolean(i)
                 ? 'bg-blue-700 text-white' : 'bg-white border text-slate-700 hover:bg-blue-50')}
@@ -950,8 +974,8 @@ export default function SearchPage() {
           ))}
         </div>
         <div hidden={!benchmarkMode} data-testid="benchmark">
-          {opened && <Suspense fallback={<p role="status">평가 설정을 불러오는 중…</p>}>
-            <Benchmark tuning={tuning} setTuning={setTuning} busy={benchmarkBusy} setBusy={setBenchmarkBusy}/>
+          {opened && <Suspense fallback={<p role="status">{tr("평가 설정을 불러오는 중…", "Loading benchmark…")}</p>}>
+            <Benchmark present={present} tuning={tuning} setTuning={setTuning} busy={benchmarkBusy} setBusy={setBenchmarkBusy}/>
           </Suspense>}
         </div>
         <div className={benchmarkMode ? 'hidden' : 'flex gap-6 items-start'}>
@@ -963,10 +987,10 @@ export default function SearchPage() {
                 <div className="relative flex-1 min-w-0">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
                   <input
-                    type="text"
+                    type="text" ref={queryRef} aria-label={tr("검색어", "Query")}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="검색어를 입력하세요 (예: 비밀번호 재설정, VPN 설치 방법)"
+                    placeholder={tr("검색어를 입력하세요 (예: 비밀번호 재설정, VPN 설치 방법)", "Enter a query, e.g. VPN setup")}
                     className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
                   />
                 </div>
@@ -975,7 +999,7 @@ export default function SearchPage() {
                   disabled={loading}
                   className="px-5 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 font-medium shadow-sm"
                 >
-                  {loading ? '검색 중…' : '검색'}
+                  {loading ? tr("검색 중…", "Searching…") : tr("검색", "Search")}
                 </button>
               </div>
 
@@ -987,7 +1011,7 @@ export default function SearchPage() {
                   return (
                     <button
                       disabled={loading}
-                      key={mode.id}
+                      key={mode.id} aria-pressed={active}
                       type="button"
                       onClick={() => {
                         setSearchType(mode.id);
@@ -996,16 +1020,16 @@ export default function SearchPage() {
                         setFacets(null);
                         setError(null);
                       }}
-                      className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium border transition-colors ${
+                      className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-medium border transition-colors ${
                         active
                           ? mode.bgActive
                           : `text-gray-600 border-gray-300 bg-white ${mode.bgHover}`
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
-                      {mode.label}
+                      {mode.id==='compare'?tr(mode.label,'3-way comparison'):mode.label}
                       <span className={`text-xs hidden sm:inline ${active ? 'opacity-80' : 'text-gray-400'}`}>
-                        — {mode.description}
+                        — {tr(mode.description,{lexical:'Keyword',vector:'Semantic',hybrid:'BM25 + Semantic',compare:'Side by side'}[mode.id])}
                       </span>
                     </button>
                   );
@@ -1013,15 +1037,17 @@ export default function SearchPage() {
               </div>
             </form>
 
-            {(isCompare || searchType === 'hybrid') && (
+            {(isCompare || searchType === 'hybrid') &&
+              <Pipeline settings={lastRun?.settings ?? tuning} executed={!!lastRun}/>}
+            {!present && (isCompare || searchType === 'hybrid') && (
               <HybridControls settings={tuning} change={setTuning} disabled={loading} />
             )}
-            {experiment && (compareResults || (results && searchType === 'hybrid')) && (
+            {!present && experiment && (compareResults || (results && searchType === 'hybrid')) && (
               <Experiment state={experiment} change={setExperiment} />
             )}
             {analyticsWarning && (
               <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-                분석 이벤트 저장을 확인하지 못했습니다. 검색 결과는 계속 이용할 수 있습니다.
+                {tr("분석 이벤트 저장을 확인하지 못했습니다. 검색 결과는 계속 이용할 수 있습니다.", "Analytics write unconfirmed. Search results remain available.")}
               </p>
             )}
             {/* ── 에러 ── */}
@@ -1031,13 +1057,16 @@ export default function SearchPage() {
               </div>
             )}
 
+            {(results || compareResults) && <p className="text-sm font-semibold text-slate-800 mb-2 break-all">
+              {tr("검색 결과","Results for")} · {lastQuery}
+            </p>}
             {/* ── 3-way 비교 결과 ── */}
             {compareResults && (
               <div>
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm text-gray-500">3가지 검색 방식 비교 결과</p>
+                  <p className="text-sm text-gray-500">{tr("Hybrid의 제목별 순위 변화 · 진입은 비교 목록 밖에서 들어온 결과입니다.", "Hybrid rank by title · New means absent from that comparison list.")}</p>
                   <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">
-                    3-way 비교
+                    {tr("3-way 비교", "3-way comparison")}
                   </span>
                 </div>
                 <CompareView
@@ -1054,7 +1083,7 @@ export default function SearchPage() {
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <p className="text-sm text-gray-500">
-                    <span className="font-semibold text-gray-800">{results.total}</span>개 표시
+                    <span className="font-semibold text-gray-800">{results.total}</span>{tr("개 표시", " shown")}
                     {results.took != null && (
                       <span className="ml-2 text-gray-400">· {results.took}ms</span>
                     )}
@@ -1065,7 +1094,7 @@ export default function SearchPage() {
                 </div>
 
                 {results.hits.length === 0 ? (
-                  <div className="text-center py-12 text-gray-400">검색 결과가 없습니다.</div>
+                  <div className="text-center py-12 text-gray-400">{tr("검색 결과가 없습니다.", "No results found.")}</div>
                 ) : (
                   <div className="space-y-3">
                     {results.hits.map((hit, i) => (
@@ -1085,37 +1114,32 @@ export default function SearchPage() {
 
             {/* ── 초기 안내 ── */}
             {!results && !compareResults && !loading && !error && (
-              <div className="text-center py-16 text-gray-400">
-                <Search className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                <p className="text-sm">검색어를 입력하고 검색 방식을 선택하세요.</p>
-                <p className="text-xs mt-1">
-                  3-way 비교 모드로 Lexical / Vector / Hybrid 결과를 한눈에 비교할 수 있습니다.
-                </p>
-              </div>
+              <Launch choose={(q,type)=>{setQuery(q);setSearchType(type);queryRef.current.focus();}}
+                benchmark={()=>{setOpened(true);setBenchmarkMode(true);}}/>
             )}
           </div>
 
           {/* ── 오른쪽: 사이드바 (항상 표시) ── */}
-          <aside className="hidden lg:block w-56 shrink-0">
+          {!present && !isCompare && <aside className="hidden lg:block w-60 shrink-0">
             <SuggestionsPanel onSelect={handleSuggestionClick} />
             <FacetsPanel facets={facets} />
-          </aside>
+          </aside>}
         </div>
       </div>
 
       {/* ── 챗봇 FAB ── */}
-      {!showChat && (
+      {!showChat && !present && !benchmarkMode && (
         <button
           onClick={() => setShowChat(true)}
           className="fixed bottom-6 right-6 w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg hover:bg-blue-700 flex items-center justify-center"
-          title="AI 어시스턴트 열기"
+          title={tr("AI 어시스턴트 열기", "Open AI assistant")}
         >
           <MessageSquare className="w-6 h-6" />
         </button>
       )}
 
       {/* ── 챗봇 패널 ── */}
-      {showChat && <ChatPanel onClose={() => setShowChat(false)} />}
+      {showChat && <div hidden={present || benchmarkMode}><ChatPanel onClose={() => setShowChat(false)} /></div>}
     </div>
   );
 }

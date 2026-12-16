@@ -10,3 +10,26 @@ em {
   border-radius: 2px;
   padding: 0 2px;
 }
+
+:focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 3px;
+}
+button:disabled { cursor: not-allowed; }
+
+.setting-tip {
+  display: none;
+  position: absolute;
+  z-index: 10;
+  bottom: calc(100% + 6px);
+  left: 0;
+  width: min(16rem, 100%);
+  padding: .625rem;
+  border-radius: .5rem;
+  background: #0f172a;
+  color: white;
+  font-size: .75rem;
+  line-height: 1.5;
+  pointer-events: none;
+}
+label:hover > .setting-tip, label:focus-within > .setting-tip { display: block; }

@@ -55,3 +55,70 @@ test('nearest-rank percentiles',()=>{
   assert.equal(r.p50,10);
   assert.equal(r.p95,19);
 });
+
+import { grid, budget, changes, recommend } from '../frontend/src/benchmark.js';
+import { options } from './src/search.js';
+
+test('grid deduplicates the control and budgets every arm',()=>{
+  const variants=grid(defaults);
+  assert.equal(variants.length,6);
+  assert.deepEqual(budget(variants,5),{requests:30,semantic:30,candidates:1050});
+  assert.equal(budget(methods,5).candidates,250);
+  for (const v of grid({...defaults,weights:[1,2,3],rerankCandidates:20})) {
+    assert.doesNotThrow(()=>options({query:'x',...v.tuning}));
+  }
+});
+const trial = {
+  ...config,sweep:true,suite:suite.slice(0,1),methods:grid(defaults).slice(0,2),
+  samples:grid(defaults).slice(0,2).map(({name},i)=>({name,index:0,round:0,ms:150-i*100,ndcg:1-i*.2,rr:1,recall:1})),
+};
+test('recommend under p95 cap and abstain on invalid evidence',()=>{
+  assert.equal(recommend(trial).name,'Hybrid');
+  assert.equal(recommend({...trial,limit:100}).name,'균등 20');
+  assert.ok(!recommend({...trial,limit:1}));
+  assert.ok(!recommend({...trial,stopped:true}));
+  assert.ok(!recommend({...trial,samples:trial.samples.map(s=>({...s,ndcg:0}))}));
+  assert.ok(!recommend({...trial,samples:trial.samples.map(s=>({...s,error:'failed'}))}));
+});
+test('history displays signed changes only for comparable complete trials',()=>{
+  const prior={...trial,samples:trial.samples.map(s=>({...s,ndcg:.9,ms:20}))};
+  assert.ok(changes(trial,prior)[1].ndcg<0);
+  assert.equal(changes(trial,prior)[0].p95,130);
+  for (const patch of [{k:5},{suite:suite.slice(1,2)},{samples:[]},{repeats:2}])
+    assert.deepEqual(changes(trial,{...prior,...patch}),[]);
+});
+
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+test('CLI dry run budgets without a server and rejects half-specified prices',()=>{
+  const cli = (...args)=>spawnSync(process.execPath,[fileURLToPath(new URL('benchmark.mjs',import.meta.url)),...args],{encoding:'utf8'});
+  const result=JSON.parse(cli('--sweep','--semantic-unit','2','--rerank-unit','1').stdout);
+  assert.equal(result.dryRun,true);
+  assert.equal(result.plan.plannedCost,1110);
+  assert.notEqual(cli('--repeat','100').status,0);
+  assert.notEqual(cli('--semantic-unit','1').status,0);
+});
+
+test('CLI live path checks health and exercises all four strategies through fetch',async t=>{
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    if (url.endsWith('/health')) return Response.json({status:'ok',elasticsearch:{version:'fixture'}});
+    const body=JSON.parse(init.body);
+    calls.push(body);
+    return Response.json({hits:suite.find(q=>q.query===body.query).relevant});
+  });
+  const original=process.argv;
+  const listeners=process.listeners('SIGINT');
+  let report;
+  t.mock.method(console,'log',s=>{report=JSON.parse(s);});
+  try {
+    process.argv=['node','benchmark.mjs','--run'];
+    await import('./benchmark.mjs');
+  } finally {
+    process.argv=original;
+    for (const listener of process.listeners('SIGINT')) if (!listeners.includes(listener)) process.off('SIGINT',listener);
+  }
+  assert.equal(calls.length,20);
+  assert.equal(report.summary.length,4);
+  assert.ok(report.summary.every(r=>r.ndcg===1));
+});

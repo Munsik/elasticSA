@@ -104,3 +104,47 @@ export function summarize({samples,methods}) {
       ndcg:avg('ndcg'), mrr:avg('rr'), recall:avg('recall'), p50:percentile(.5), p95:percentile(.95) };
   });
 }
+
+// Keep the current configuration as the control. Vary only weights and window.
+export function grid(settings) {
+  const methods = [strategies(settings).at(-1)];
+  const windows = settings.rerankCandidates === 20 ? [20,50] : [settings.rerankCandidates,20];
+  for (const [label, weights] of [['균등',[1,1,1]],['키워드',[2,1.5,.5]],['의미',[.5,1,2]]]) {
+    for (const size of windows) {
+      if (size === settings.rerankCandidates && weights.every((v,i)=>v===settings.weights[i])) continue;
+      methods.push({name:label+' '+size,searchType:'hybrid',
+        tuning:{...settings,weights,rerankCandidates:size}});
+    }
+  }
+  return methods;
+}
+
+export function budget(methods, trials) {
+  return {
+    requests: trials * methods.length,
+    semantic: trials * methods.filter(m=>m.searchType!=='lexical').length,
+    candidates: trials * methods.reduce((sum,m)=>sum+(m.tuning?.rerank?m.tuning.rerankCandidates:0),0),
+  };
+}
+
+export function complete(run) {
+  return !!run && !run.stopped && run.samples.length===run.suite.length*run.repeats*run.methods.length
+    && run.samples.every(s=>!s.error);
+}
+
+export function recommend(run, rows=summarize(run)) {
+  if (!run.sweep || !complete(run)) return null;
+  const best = rows.filter(r=>r.ndcg>0 && (!run.limit || r.p95<=run.limit))
+    .sort((a,b)=>b.ndcg-a.ndcg || a.p95-b.p95)[0];
+  return best && run.methods.find(m=>m.name===best.name);
+}
+
+export function changes(run, previous) {
+  if (!complete(run) || !complete(previous) || run.k!==previous.k || run.repeats!==previous.repeats
+    || JSON.stringify(run.suite)!==JSON.stringify(previous.suite)) return [];
+  const before = summarize(previous);
+  return summarize(run).flatMap(row=>{
+    const prior = before.find(r=>r.name===row.name);
+    return prior ? [{name:row.name,ndcg:row.ndcg-prior.ndcg,p95:row.p95-prior.p95}] : [];
+  });
+}
