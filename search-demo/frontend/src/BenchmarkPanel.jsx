@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Play, Square, Upload } from 'lucide-react';
-import { execute, strategies, summarize, validateSuite } from './benchmark';
+import { execute, grid, budget, strategies, summarize, validateSuite } from './benchmark';
+import { History, Insights } from './Insights';
 import { benchmarkSearch } from './api/search';
 import { HybridControls } from './HybridLab';
 
@@ -16,7 +17,7 @@ function save(result) {
   setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
 }
 
-function Report({ result, busy }) {
+function Report({ result, busy, apply, previous }) {
   const { samples, methods, suite, repeats, k, stopped } = result;
   const rows = summarize(result);
   const failures = samples.filter(s=>s.error);
@@ -39,6 +40,7 @@ function Report({ result, busy }) {
       <button className={control} disabled={busy || !samples.length} onClick={()=>save(result)}><Download className="inline mr-1" size={15}/>결과 JSON</button>
     </div>
     <progress className="block w-full h-1 accent-blue-600" value={samples.length} max={total} aria-label="완료 요청 수" />
+    {!busy && <Insights run={result} rows={rows} apply={apply} previous={previous}/>}
     <div className="overflow-x-auto" tabIndex={0} aria-label="전략별 수치">
       <table className="w-full whitespace-nowrap text-right tabular-nums text-sm">
         <thead className="text-xs bg-slate-50 text-slate-600"><tr>
@@ -98,9 +100,14 @@ export default function Benchmark({ tuning, setTuning, busy, setBusy }) {
   const controller = useRef(null);
   const file = useRef(null);
   const all = strategies(tuning);
-  const methods = all.filter(m=>selected.includes(m.name));
+  const [sweep,setSweep]=useState(false);
+  const [limit,setLimit]=useState('');
+  const [runs,setRuns]=useState([]);
+  const [baseline,setBaseline]=useState(null);
+  const invalid = sweep && limit!=='' && (!Number.isInteger(+limit) || +limit<1 || +limit>60000);
+  const methods = sweep ? grid(tuning) : all.filter(m=>selected.includes(m.name));
   const count = suite.length*repeats;
-  const total = count*methods.length;
+  const {requests:total,semantic,candidates} = budget(methods,count);
 
   async function load(input) {
     setReading(true);
@@ -119,15 +126,19 @@ export default function Benchmark({ tuning, setTuning, busy, setBusy }) {
   useEffect(()=>{ load(); return ()=>controller.current?.abort(); },[]);
 
   async function start() {
-    if (busy || !total || reading) return;
+    if (busy || !total || reading || invalid) return;
     const run = new AbortController();
     controller.current=run;
-    const config = { suite, methods, repeats, k, source, startedAt:new Date().toISOString() };
+    const config = { suite, methods, repeats, k, source, sweep, limit:sweep?Number(limit):0, startedAt:new Date().toISOString() };
     setError('');
     setBusy(true);
     setResult({...config,samples:[]});
     try {
-      setResult(await execute(config,benchmarkSearch,run.signal,samples=>setResult({...config,samples})));
+      const next = await execute(config,benchmarkSearch,run.signal,samples=>setResult({...config,samples}));
+      setResult(next);
+      const history = [next,...runs].slice(0,5);
+      setRuns(history);
+      setBaseline(history.includes(baseline) ? baseline : runs[0]);
     } catch { setError('실행을 마치지 못했습니다. 설정과 백엔드 상태를 확인하세요.'); }
     finally { setBusy(false); }
   }
@@ -150,10 +161,24 @@ export default function Benchmark({ tuning, setTuning, busy, setBusy }) {
           </details>
         </div>
         <div className="border-t pt-3">
+          <label className="flex gap-2 font-semibold text-sm py-2">
+            <input type="checkbox" checked={sweep} onChange={e=>setSweep(e.target.checked)}/>Hybrid 자동 탐색
+          </label>
+          {sweep ? <div className="space-y-2 text-xs leading-5">
+            <p>현재 설정과 균등·키워드·의미 가중치를 후보 수 두 가지로 비교합니다. 결합 방식과 재정렬 여부는 고정합니다.</p>
+            <details><summary className="cursor-pointer">{methods.length}개 설정 미리 보기</summary>
+              {methods.map(m=><p key={m.name}>{m.name} · {m.tuning.weights.join(' / ')} · {m.tuning.rerankCandidates}건</p>)}
+            </details>
+            <label className="block">p95 상한 (ms)
+              <input type="number" min="1" max="60000" placeholder="제한 없음" className={control+' w-full'} value={limit} onChange={e=>setLimit(e.target.value)}/>
+            </label>
+            {invalid && <p role="alert">1~60000 사이의 정수를 입력하세요.</p>}
+          </div> : <>
           <h3 className="text-sm font-semibold mb-2">비교 전략</h3>
           {all.map((m,i)=><label key={m.name} className="flex items-center gap-2 py-1.5 text-sm">
             <input type="checkbox" checked={selected.includes(m.name)} onChange={e=>setSelected(e.target.checked?[...selected,m.name]:selected.filter(n=>n!==m.name))}/>
             {m.name}<span className="text-xs text-slate-500">{['키워드','의미 검색','기본 RRF · 재정렬 없음','직접 조정'][i]}</span></label>)}
+          </>}
         </div>
         <div className="grid grid-cols-2 gap-3 text-sm">
           <label>평가 깊이<select className={control+' w-full mt-1'} value={k} onChange={e=>setK(+e.target.value)}>
@@ -163,18 +188,22 @@ export default function Benchmark({ tuning, setTuning, busy, setBusy }) {
         </div>
       </fieldset>
       <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm">
-        <b>검색 {total}회</b> · 재정렬 최대 {selected.includes('Hybrid')&&tuning.rerank?count*tuning.rerankCandidates:0}건
+        <b>검색 {total}회</b> · 의미 검색 {semantic}회 · 재정렬 최대 {candidates}건
         <p className="text-xs text-slate-600 mt-1">순차 실행합니다. 임베딩과 재정렬에는 비용이 발생할 수 있습니다.</p>
       </div>
-      {result && !busy && <p className="text-xs mt-2 text-slate-600">새로 실행하면 이전 결과를 덮어씁니다. 필요한 결과는 JSON으로 저장하세요.</p>}
+      {result && !busy && <p className="text-xs mt-2 text-slate-600">중요한 결과는 JSON으로 저장하세요. 질문과 결과 제목이 포함됩니다.</p>}
       {error && <p className="text-red-700 text-sm mt-3" role="alert">{error}</p>}
       {busy ? <button className={control+' w-full mt-3 text-red-700'} onClick={()=>controller.current.abort()}><Square className="inline mr-2" size={15}/>실행 중지</button> :
-        <button disabled={!total || reading} className="mt-3 w-full rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 py-3 text-sm font-semibold text-white" onClick={start}>
+        <button disabled={!total || reading || invalid} className="mt-3 w-full rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 py-3 text-sm font-semibold text-white" onClick={start}>
           <Play size={15} className="inline mr-2"/>{reading?'읽는 중…':!suite.length?'정답 세트를 불러오세요':total?'벤치마크 실행':'전략을 선택하세요'}</button>}
     </section>
     <div className="min-w-0">
-      {selected.includes('Hybrid') && <HybridControls benchmark settings={tuning} change={setTuning} disabled={busy}/>}
-      {result ? <Report result={result} busy={busy}/> :
+      {(sweep || selected.includes('Hybrid')) && <HybridControls benchmark settings={tuning} change={setTuning} disabled={busy}/>}
+      {!busy && <History runs={runs} active={result} baseline={baseline} select={setBaseline}
+        show={r=>{setResult(r);if (r===baseline) setBaseline(null);}}
+        clear={()=>{setRuns([]);setBaseline(null);setResult(null);}}/>}
+      {result ? <Report key={result.startedAt} result={result} busy={busy} previous={baseline}
+        apply={v=>{setTuning(v);setSweep(false);setSelected(['BM25','Vector','RRF','Hybrid']);}}/> :
         <div className="p-6 rounded-xl bg-white border border-slate-200">
           <p className="text-xs font-semibold text-blue-700">시작 가이드</p>
           <h2 className="text-xl font-semibold mt-2 mb-4">어떤 검색 방식이 정답을 더 빨리 찾을까요?</h2>

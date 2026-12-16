@@ -21,15 +21,18 @@ for (const field of ['title','content_text','content']) {
     title:field+' guide',content:'other',content_text:'other',category:'it',[field]:'vpn',
   });
 }
+// Give every min-max branch a second, lower BM25 score.
+const low = 'vpn '+'reference '.repeat(25);
+await send(index+'/_doc?refresh=true', {title:low,content:low,content_text:low,category:'it'});
 const base=options({index,query:'vpn',rerank:false,searchType:'lexical'});
 const {index:target,...body}=dsl(base);
-assert.equal(normalize(await send(target+'/_search',body),10).hits.length,2);
+assert.equal(normalize(await send(target+'/_search',body),10).hits.length,3);
 for (const fusion of ['rrf','linear']) {
   for (const weights of [[3,1,1],[1,1,3]]) {
     const response=await send('_query',hybrid({...base,fusion,weights}));
     assert.ok(!response.is_partial);
     const {hits}=normalize(response,10);
-    assert.equal(hits.length,3);
+    assert.equal(hits.length,4);
     assert.equal(hits[0].title,weights[0]===3?'vpn':'content guide');
     console.log(fusion,weights,hits.map(h=>h.title));
   }
