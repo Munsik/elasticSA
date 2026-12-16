@@ -99,6 +99,8 @@ node seed-data.js --count=1000
 
 오프라인 테스트 · `node --test *.test.js`
 
+시딩은 CLI로만 지원합니다. `POST /api/seed`는 제거했습니다. `ES_SEED_API_KEY`와 `ES_ANALYTICS_API_KEY`를 별도로 설정할 수 있습니다. 비교 검색의 세 이벤트는 한 번의 Bulk 요청으로 전송됩니다. 초기 월별 인덱스 확인은 별도입니다. [권한 및 템플릿 설정](search-demo/README.md#api-키-분리와-이벤트-수집)을 참고하세요.
+
 벡터 검색은 `semantic_text` 필드에 `match`를 사용합니다. Hybrid는 분기당 최대 100건을 병합하고 기본 상위 50건을 재정렬합니다. API의 `rerankCandidates`로 10, 20, 50, 100을 비교할 수 있습니다. `total`은 반환된 고유 제목 수입니다. 채팅은 Agent Builder SSE를 사용합니다.
 
 [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)

@@ -99,6 +99,8 @@ Default count is 100,000. Existing indices stop the run. Use `--append` to add d
 
 Offline tests · `node --test *.test.js`
 
+Seeding is CLI-only. The old `POST /api/seed` endpoint has been removed. Supply `ES_SEED_API_KEY` to the CLI and `ES_ANALYTICS_API_KEY` to the backend, or each falls back to `ES_API_KEY`. For `rws-search-events-*`, grant the analytics key `view_index_metadata`, `create_index` and `create_doc`. Compare sends three events in one bulk request after the first monthly index check. To skip checks, have an administrator install [the template](search-demo/backend/analytics-template.json) via `PUT /_index_template/rws-search-events?create=true` before setting `ANALYTICS_TEMPLATE_READY=true`. That mode requires `create_doc` and, for automatic creation, `auto_configure`. Failed writes show a warning without interrupting search. Use synthetic queries because event documents and APM can retain search text.
+
 Vector search uses `match` on `semantic_text`. Hybrid fuses up to 100 rows per branch and reranks the top 50 by default. Set `rerankCandidates` to 10, 20, 50 or 100 in the API. The window grows to at least the requested size (1–100). `total` counts returned distinct titles. Chat streams live Agent Builder events.
 
 [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)

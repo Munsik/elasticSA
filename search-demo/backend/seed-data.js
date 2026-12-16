@@ -36,7 +36,7 @@ const TOTAL_DOCS = options.count;
 // =============================================================================
 const es = new Client({
   cloud: { id: process.env.ES_CLOUD_ID },
-  auth:  { apiKey: process.env.ES_API_KEY },
+  auth:  { apiKey: process.env.ES_SEED_API_KEY?.trim() || process.env.ES_API_KEY },
 });
 
 // =============================================================================

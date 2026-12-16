@@ -9,6 +9,7 @@ import apm from 'elastic-apm-node';
 // 나머지 모듈 import
 // =============================================================================
 import { options, dsl, hybrid, normalize } from './search.js';
+import { analyticsHandler } from './analytics.js';
 import { relay } from './stream.js';
 import express  from 'express';
 import cors     from 'cors';
@@ -222,178 +223,17 @@ app.post('/api/chat', async (req, res) => {
 });
 
 // =============================================================================
-// 9. /api/analytics/event  — 검색 행동 이벤트 수집 (자체 인덱스 방식)
-//
-// ※ Elastic Behavioral Analytics는 9.0에서 deprecated / Kibana UI 제거됨.
-//    (Kibana 9.0 Breaking Changes 공식 확인)
-//    대체 방식: ES 클라이언트로 전용 인덱스에 직접 저장 → Kibana Dashboard로 시각화
-//
-// 수집 이벤트:
-//   - search : 검색 실행 시점 (쿼리, 검색 방식, 결과 수, 상위 문서 목록)
-//   - click  : 검색 결과 문서 클릭 시점 (문서 ID, 검색어, 클릭 순위)
-//
-// 저장 인덱스: rws-search-events-YYYY-MM  (월별 자동 롤오버)
-//   → Kibana > Stack Management > Data Views 에서 패턴 "rws-search-events-*" 등록
-//   → 이후 Dashboard에서 아래 분석 가능:
-//       · 인기 검색어 Top N (terms agg on search.query)
-//       · Zero-result 쿼리 (filter: results.total_results == 0)
-//       · 클릭률 CTR (search 이벤트 수 대비 click 이벤트 수)
-//       · 검색 방식별 클릭 분포 (terms agg on search.search_type)
-//       · 시간대별 검색량 추이 (date_histogram on @timestamp)
-//
-// .env 추가 항목 없음 — ES_CLOUD_ID / ES_API_KEY 기존 설정 그대로 사용
-// =============================================================================
+// Analytics is independent of search. A separate key can be scoped to event indices.
+const analyticsClient = process.env.ES_ANALYTICS_API_KEY?.trim()
+  ? new Client({
+      cloud: { id: process.env.ES_CLOUD_ID },
+      auth: { apiKey: process.env.ES_ANALYTICS_API_KEY.trim() },
+    })
+  : es;
+app.post('/api/analytics/event',
+  analyticsHandler(analyticsClient, apm, process.env.ANALYTICS_TEMPLATE_READY === 'true'));
 
-// 월별 롤오버 인덱스명 생성 헬퍼
-function analyticsIndex() {
-  const ym = new Date().toISOString().slice(0, 7); // "YYYY-MM"
-  return `rws-search-events-${ym}`;
-}
-
-// 인덱스 최초 생성 시 매핑 정의 (최초 1회만 실행됨)
-async function ensureAnalyticsIndex(index) {
-  const exists = await es.indices.exists({ index });
-  if (exists) return;
-
-  await es.indices.create({
-    index,
-    mappings: {
-      properties: {
-        '@timestamp':  { type: 'date' },
-        event_type:    { type: 'keyword' },            // 'search' | 'click'
-        session_id:    { type: 'keyword' },            // 탭 단위 세션 ID
-        search: {
-          properties: {
-            query:        { type: 'text',
-                            fields: { keyword: { type: 'keyword', ignore_above: 256 } } },
-            search_type:  { type: 'keyword' },         // 'lexical' | 'vector' | 'hybrid'
-            total_results:{ type: 'integer' },
-          },
-        },
-        document: {
-          properties: {
-            id:    { type: 'keyword' },
-            index: { type: 'keyword' },
-          },
-        },
-        click_rank: { type: 'integer' },               // 클릭된 문서의 검색 결과 순위 (1-based)
-      },
-    },
-    settings: {
-      number_of_shards:   1,
-      number_of_replicas: 1,
-    },
-  });
-}
-
-app.post('/api/analytics/event', async (req, res) => {
-  const { eventType, payload } = req.body;
-
-  if (!['search', 'click'].includes(eventType)) {
-    return res.status(400).json({ error: 'eventType은 "search" 또는 "click"이어야 합니다.' });
-  }
-
-  const span = apm.startSpan(`analytics:${eventType}`, 'elasticsearch');
-  apm.setLabel('analytics.event_type', eventType);
-  apm.setLabel('analytics.query',      payload?.search?.query?.slice(0, 100) ?? '');
-
-  try {
-    const index = analyticsIndex();
-
-    // 인덱스 없으면 매핑과 함께 생성 (비동기, 실패해도 이벤트 저장 계속 시도)
-    await ensureAnalyticsIndex(index).catch(() => {});
-
-    // 플랫 구조로 정규화하여 저장 — Kibana 집계/필터 쿼리 용이성 우선
-    const doc = {
-      '@timestamp':   new Date().toISOString(),
-      event_type:     eventType,
-      session_id:     payload?.session?.id ?? null,
-
-      // search 공통 필드
-      'search.query':        payload?.search?.query        ?? null,
-      'search.search_type':  payload?.search?.search_type  ?? null,
-      'search.total_results':
-        eventType === 'search'
-          ? (payload?.search?.results?.total_results ?? 0)
-          : null,
-
-      // click 전용 필드
-      'document.id':    eventType === 'click' ? (payload?.document?.id    ?? null) : null,
-      'document.index': eventType === 'click' ? (payload?.document?.index ?? null) : null,
-      click_rank:       eventType === 'click' ? (payload?.page?.current   ?? null) : null,
-    };
-
-    await es.index({ index, document: doc });
-
-    res.json({ ok: true });
-
-  } catch (err) {
-    apm.captureError(err);
-    // Analytics 실패는 검색 UX에 영향을 주면 안 되므로 200 반환
-    res.json({ ok: false, error: err.message });
-  } finally {
-    span?.end();
-  }
-});
-
-// =============================================================================
-// 10. /api/seed  — 테스트 데이터 인덱싱
-// =============================================================================
-app.post('/api/seed', async (req, res) => {
-  const { count = 50, index = 'search-demo' } = req.body;
-  const span = apm.startSpan('seed:bulk-index', 'elasticsearch');
-
-  try {
-    const { faker } = await import('@faker-js/faker');
-
-    const exists = await es.indices.exists({ index });
-    if (!exists) {
-      await es.indices.create({
-        index,
-        mappings: {
-          properties: {
-            title:      { type: 'text' },
-            content:    { type: 'text' },
-            tags:       { type: 'keyword' },
-            category:   { type: 'keyword' },
-            created_at: { type: 'date' },
-          },
-        },
-      });
-    }
-
-    const docs = Array.from({ length: count }, () => ({
-      title:      faker.lorem.sentence(),
-      content:    faker.lorem.paragraphs(3),
-      tags:       Array.from(
-        { length: faker.number.int({ min: 1, max: 5 }) },
-        () => faker.word.noun()
-      ),
-      category:   faker.helpers.arrayElement(['tech', 'business', 'science', 'culture', 'sports']),
-      created_at: faker.date.past().toISOString(),
-    }));
-
-    const operations = docs.flatMap((doc) => [{ index: { _index: index } }, doc]);
-    const bulkResult = await es.bulk({ refresh: true, operations });
-
-    apm.setLabel('seed.count', count);
-    res.json({
-      indexed: count,
-      errors:  bulkResult.errors,
-      index,
-    });
-
-  } catch (err) {
-    apm.captureError(err);
-    res.status(500).json({ error: err.message });
-  } finally {
-    span?.end();
-  }
-});
-
-// =============================================================================
-// 11. 서버 시작
-// =============================================================================
+// Seeding is CLI-only. No HTTP request can initialize the demo index.
 app.listen(PORT, () => {
   console.log(`\n🚀 Backend: http://localhost:${PORT}`);
   console.log(`   APM:     ${apm.isStarted() ? process.env.APM_SERVER_URL : '비활성화'}`);

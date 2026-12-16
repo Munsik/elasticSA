@@ -27,6 +27,7 @@ test('Express routes send ES request bodies and relay Kibana SSE', async t => {
   });
   t.mock.method(express.application, 'listen', () => {});
   await import('./src/index.js');
+  assert.equal(routes['/api/seed'], undefined);
   for (const searchType of ['lexical', 'vector', 'hybrid']) {
     let response;
     await routes['/api/search']({body: {query: '검색', searchType}}, {json: data => { response = data; }});
