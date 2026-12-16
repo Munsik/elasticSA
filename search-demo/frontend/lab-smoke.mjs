@@ -43,6 +43,8 @@ try {
     await search.click();
     await page.getByText('A · 기준').waitFor();
     await button(/설정 열기/).click();
+    await page.getByLabel('제목 가중치').focus();
+    await page.getByRole('tooltip').filter({hasText:'가중치를 높이면'}).first().waitFor();
     await button('Linear').click();
     await page.getByLabel('Jina 재정렬').uncheck();
     await page.getByLabel('결합 후 상한').selectOption('20');
@@ -119,6 +121,11 @@ try {
     await bench.getByText('기준 실험 대비 변화').waitFor();
     await bench.getByText('p95 · 짧을수록 좋음').waitFor();
     await bench.getByText(/Hybrid 기준 대비/).waitFor();
+    await button('발표 모드').click();
+    await bench.getByText('품질 · 지연 시간 · 비용').waitFor();
+    assert.equal(await bench.getByText('평가 설정').isVisible(),false);
+    assert.equal(await button('추천 설정 적용').count(),0);
+    await button('발표 종료').click();
     await button('추천 설정 적용').click();
     assert.equal(await bench.getByLabel('Hybrid 자동 탐색').isChecked(),false);
     await bench.getByLabel('표시할 결과').selectOption({index:1});
@@ -140,6 +147,14 @@ try {
     await bench.getByText('시작 가이드').waitFor();
     await button('검색 실험').click();
     await page.getByText('A · 기준').waitFor();
+    await page.setViewportSize({width:390,height:850});
+    await button('English').click();
+    await button('Open AI assistant').click();
+    await button('Close chat').waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+    await button('Close chat').click();
+    await page.reload();
+    await button('한국어').waitFor();
     assert.deepEqual(errors,[]);
   } finally {
     await server.close();

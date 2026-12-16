@@ -107,6 +107,8 @@ Seeding is CLI-only. The old `POST /api/seed` endpoint has been removed. Supply 
 
 **[Automatic tuning and history](search-demo/README.md#자동-탐색과-실험-이력)** compare 6–7 configurations under an optional p95 ceiling. Review nDCG and latency bars, compare five in-tab runs and validate the chosen settings on held-out queries. Preview the request budget offline with `node search-demo/backend/benchmark.mjs --sweep`. Add `--run` only for live queries against the local backend. CI tests weighted fusion on Elasticsearch 9.6.0 with text-only fixtures.
 
+**Presenting the lab** — switch between English and Korean without rerunning queries. Choose a starter and press Search. Inspect parallel retrieval and fusion, then compare Hybrid ranks by title against BM25 and Vector. Use the benchmark scatter plot to compare nDCG with p95. Bubble size reflects the reranking limit or the per-query estimate after you enter both unit prices. Select Present for a simplified view and press Esc to return. Indexed content and the bundled Korean judgments retain their original language.
+
 [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 Search modes in the UI: Lexical, Vector, Hybrid, and **3-way compare**. The header also has APM error-simulation buttons for Observability demos.

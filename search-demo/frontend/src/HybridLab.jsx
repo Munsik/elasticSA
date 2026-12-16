@@ -1,6 +1,6 @@
 import { useText } from './locale';
 import { Shift } from './Guide';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Download, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { defaults, compare, exportRun } from './experiment';
 
@@ -22,6 +22,14 @@ function summary(s,tr) {
 export function HybridControls({ settings: s, change, disabled, benchmark = false }) {
   const tr=useText();
   const [open, setOpen] = useState(false);
+  const id=useId();
+  const tips=[
+    tr("RRF는 순위를 결합합니다. k가 작을수록 상위 순위의 영향이 커집니다.", "RRF combines ranks. A smaller k emphasizes top positions."),
+    tr("Linear는 분기별 점수를 정규화합니다. 점수가 모두 같으면 차이를 구분하기 어렵습니다.", "Linear normalizes each branch. Equal scores give little separation."),
+    tr("가중치를 높이면 해당 분기의 기여도가 커집니다. 분기별 상한을 늘리면 더 많은 후보가 결합에 참여할 수 있습니다.", "A higher weight gives a branch more influence. A deeper branch can contribute more candidates."),
+    tr("결합 후 상한은 재정렬에 전달할 최대 문서 수입니다. 값을 높이면 추론 비용과 지연 시간이 늘어날 수 있습니다.", "The fused window caps reranking volume. A larger window can raise cost and latency."),
+  ];
+  const tip=(name,index)=><span role="tooltip" id={id+name} className="setting-tip">{tips[index]}</span>;
   const update = patch => change({ ...s, ...patch });
   return <section className="mb-4 rounded-xl border border-blue-200 bg-white text-slate-700 shadow-sm">
     <button type="button" className="flex gap-2 w-full items-center text-left p-3.5 flex-wrap" aria-expanded={open}
@@ -38,36 +46,36 @@ export function HybridControls({ settings: s, change, disabled, benchmark = fals
       </div>
       <details className="mb-4 text-xs leading-6 text-slate-700">
         <summary className="cursor-pointer text-blue-700 font-semibold">{tr("설정별 영향 보기", "How each setting works")}</summary>
-        <p>{tr("RRF는 순위를 결합합니다. k가 작을수록 상위 순위의 영향이 커집니다.", "RRF combines ranks. A smaller k emphasizes top positions.")}</p>
-        <p>{tr("Linear는 분기별 점수를 정규화합니다. 점수가 모두 같으면 차이를 구분하기 어렵습니다.", "Linear normalizes each branch. Equal scores give little separation.")}</p>
-        <p>{tr("가중치를 높이면 해당 분기의 기여도가 커집니다. 분기별 상한을 늘리면 더 많은 후보가 결합에 참여할 수 있습니다.", "A higher weight gives a branch more influence. A deeper branch can contribute more candidates.")}</p>
-        <p>{tr("결합 후 상한은 재정렬에 전달할 최대 문서 수입니다. 값을 높이면 추론 비용과 지연 시간이 늘어날 수 있습니다.", "The fused window caps reranking volume. A larger window can raise cost and latency.")}</p>
+        {tips.map((text,i)=><p key={i}>{text}</p>)}
       </details>
       <div className="grid sm:grid-cols-2 gap-5 text-xs">
         <div>
           <div className="flex gap-3 mb-4">
-            <label className="flex-1">{tr("결합 방식", "Fusion")}
-              <select className={input} value={s.fusion} onChange={e => update({fusion:e.target.value})}>
+            <label className="flex-1 relative">{tr("결합 방식", "Fusion")}
+              <select aria-describedby={id+'fusion'} className={input} value={s.fusion} onChange={e => update({fusion:e.target.value})}>
                 <option value="rrf">{tr("RRF · 순위", "RRF · rank")}</option><option value="linear">{tr("Linear · 점수", "Linear · score")}</option>
               </select>
+              {tip('fusion',s.fusion==='rrf'?0:1)}
             </label>
-            {s.fusion === 'rrf' ? <label className="flex-1">{tr("순위 상수 k ·", "Rank constant k ·")} {s.rankConstant}
-              <input type="range" min="1" max="100" value={s.rankConstant} className="w-full mt-3 accent-blue-600"
+            {s.fusion === 'rrf' ? <label className="flex-1 relative">{tr("순위 상수 k ·", "Rank constant k ·")} {s.rankConstant}
+              <input aria-describedby={id+'rank'} type="range" min="1"  max="100" value={s.rankConstant} className="w-full mt-3 accent-blue-600"
                 onChange={e => update({rankConstant:+e.target.value})} />
+              {tip('rank',0)}
             </label> : <div className="flex-1 text-slate-500 self-end pb-1">{tr("각 분기 점수를 0~1로 정규화한 뒤 결합합니다.", "Normalize each branch to 0–1 before combining scores.")}</div>}
           </div>
-          {[tr("제목", "Title"), tr("본문", "Body"), tr("의미", "Semantic")].map((name, i) => <label key={name} className="flex items-center gap-3 my-2.5">
-            <span>{name}</span><input type="range" min="0.1" max="5" step="0.1" value={s.weights[i]}
+          {[tr("제목", "Title"), tr("본문", "Body"), tr("의미", "Semantic")].map((name, i) => <label key={name} className="relative flex items-center gap-3 my-2.5">
+            <span>{name}</span><input aria-describedby={id+'weight'+i} type="range" min="0.1"  max="5" step="0.1" value={s.weights[i]}
               className="flex-1 w-0 accent-blue-600" aria-label={name+tr(" 가중치", " weight")}
               onChange={e => update({weights:s.weights.map((v,j)=>j===i ? +e.target.value : v)})} />
             <span className="tabular-nums w-8 font-semibold">{s.weights[i].toFixed(1)}×</span>
+            {tip('weight'+i,2)}
           </label>)}
         </div>
         <div className="p-3 bg-slate-50 rounded-lg">
           <div className="grid grid-cols-2 gap-3">
             {[['branchCandidates',tr("분기별 상한", "Branch limit"),[20,50,100,200]],['rerankCandidates',tr("결합 후 상한", "Fused window"),[10,20,50,100]]].map(([key,label,list]) =>
-              <label key={key}>{label}<select className={input} value={s[key]} onChange={e=>update({[key]:+e.target.value})}>
-                {list.map(n=><option key={n} value={n}>{n}{tr("건", "")}</option>)}</select></label>)}
+              <label className="relative" key={key}>{label}<select aria-describedby={id+key} className={input} value={s[key]} onChange={e=>update({[key]:+e.target.value})}>
+                {list.map(n=><option key={n} value={n}>{n}{tr("건", "")}</option>)}</select>{tip(key,key==='branchCandidates'?2:3)}</label>)}
           </div>
           <label className="flex gap-2 items-center mt-4 font-semibold"><input type="checkbox" checked={s.rerank}
             onChange={e=>update({rerank:e.target.checked})} />{tr("Jina 재정렬", "Jina reranking")}</label>

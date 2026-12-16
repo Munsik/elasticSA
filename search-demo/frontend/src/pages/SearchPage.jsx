@@ -715,13 +715,13 @@ function ChatPanel({ onClose }) {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 w-96 h-[560px] bg-white border border-gray-200 rounded-xl shadow-2xl flex flex-col z-50">
+    <div className="fixed bottom-4 right-4 w-96 max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100dvh-2rem)] bg-white border border-gray-200 rounded-xl shadow-2xl flex flex-col z-50">
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-blue-600 rounded-t-xl">
         <div className="flex items-center gap-2 text-white">
           <MessageSquare className="w-4 h-4" />
           <span className="font-medium text-sm">{tr("AI 어시스턴트", "AI assistant")}</span>
         </div>
-        <button onClick={onClose} className="text-blue-200 hover:text-white">
+        <button aria-label={tr('채팅 닫기','Close chat')} onClick={onClose} className="text-blue-200 hover:text-white">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -796,7 +796,7 @@ function SuggestionsPanel({ onSelect }) {
         <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
           {tr("추천 검색어", "Example queries")}
         </h2>
-        <p className="text-xs text-gray-400 mb-3">{tr("클릭하면 검색이 실행됩니다", "Select a query to search immediately.")}</p>
+        <p className="text-xs text-gray-400 mb-3">{tr("선택한 뒤 검색을 누르세요", "Choose a query, then press Search.")}</p>
         <ul className="space-y-2">
           {tr(SUGGESTIONS,EXAMPLES_EN).map((s, i) => {
             const hint = SUGGESTION_HINTS[i];
@@ -952,7 +952,7 @@ function SearchLab({language,setLanguage}) {
   const handleSuggestionClick = (suggestion) => {
     if (loading) return;
     setQuery(suggestion);
-    doSearch(suggestion, searchType);
+    queryRef.current.focus();
   };
 
   const maxScore = results?.hits?.[0]?.score ?? 1;
@@ -1057,6 +1057,9 @@ function SearchLab({language,setLanguage}) {
               </div>
             )}
 
+            {(results || compareResults) && <p className="text-sm font-semibold text-slate-800 mb-2 break-all">
+              {tr("검색 결과","Results for")} · {lastQuery}
+            </p>}
             {/* ── 3-way 비교 결과 ── */}
             {compareResults && (
               <div>
