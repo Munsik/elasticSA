@@ -10,11 +10,17 @@ try {
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
     const calls = [], errors = [];
+    let failNext = false, stall = false;
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/api/**', async route => {
       const body = route.request().postDataJSON();
       if (!route.request().url().endsWith('/search')) return route.fulfill({json:{ok:true}});
       calls.push(body);
+      if (stall) return;
+      if (failNext) {
+        failNext = false;
+        return route.fulfill({status:503,json:{error:'mock'}});
+      }
       const hits = (body.rerank === false ? ['b','a'] : ['a','b']).map(id=>({
         id, title:'테스트 '+id, score:1, content:'테스트 본문',
       }));
@@ -52,6 +58,42 @@ try {
     assert.equal(calls.length,5);
     assert.equal(calls.find(x=>x.size===5 && x.searchType==='hybrid').fusion,'linear');
     assert.equal(await page.getByText('B · 최근').count(),0);
+    await button('일괄 벤치마크').click();
+    const bench = page.getByTestId('benchmark');
+    const upload = data => bench.locator('input[type=file]').setInputFiles({
+      name:'manual.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(data)),
+    });
+    await bench.getByText('검색 20회',{exact:true}).waitFor();
+    await upload([]);
+    await bench.getByRole('alert').waitFor();
+    assert.equal(await button('정답 세트를 불러오세요').isDisabled(),true);
+    await upload([{query:'테스트',relevant:[{title:'테스트 b',grade:2}]}]);
+    await bench.getByText('검색 4회',{exact:true}).waitFor();
+    assert.equal(calls.length,5);
+    const run = button('벤치마크 실행');
+    await run.click();
+    await bench.getByText(/실행 완료 · 4\/4/).waitFor();
+    assert.equal(calls.length,9);
+    assert.equal(calls[7].fusion,'rrf');
+    assert.equal(calls[8].fusion,'linear');
+    await bench.getByText('0.631',{exact:true}).first().waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+    const report = page.waitForEvent('download');
+    await button('결과 JSON').click();
+    assert.equal((await report).suggestedFilename(),'search-benchmark.json');
+    await page.setViewportSize({width:1280,height:850});
+    failNext = true;
+    await run.click();
+    await bench.getByText(/일부 실패/).waitFor();
+    await bench.getByText(/공통 성공 0\/1/).waitFor();
+    stall = true;
+    const pending = page.waitForRequest('**/api/search');
+    await run.click();
+    await pending;
+    await button('실행 중지').click();
+    await bench.getByText(/중지됨/).waitFor();
+    await button('검색 실험').click();
+    await page.getByText('A · 기준').waitFor();
     assert.deepEqual(errors,[]);
   } finally {
     await server.close();

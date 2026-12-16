@@ -63,3 +63,9 @@ export async function sendAnalyticsBatch(events) {
 
 export const sendAnalyticsEvent = (eventType, payload) =>
   sendAnalyticsBatch([{ eventType, payload }]);
+
+// Do not send benchmark traffic to the click/search analytics endpoint.
+export async function benchmarkSearch(body, signal) {
+  const { data } = await api.post('/api/search', body, { signal, timeout: 60000 });
+  return data;
+}

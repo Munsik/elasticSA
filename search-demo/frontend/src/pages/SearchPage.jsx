@@ -1,10 +1,12 @@
-import { useState, useRef, useEffect } from 'react';
+import { lazy, Suspense, useState, useRef, useEffect } from 'react';
 import { Search, Zap, Database, Brain, Send, X, MessageSquare, ChevronDown, BarChart3, Star, Bug, AlertTriangle, CheckCircle } from 'lucide-react';
 import { apm } from '@elastic/apm-rum';
 import { HybridControls, Experiment } from '../HybridLab';
 import { defaults, record, snapshot } from '../experiment';
 import ReactMarkdown from 'react-markdown';
 import { search, sendAnalyticsBatch, sendAnalyticsEvent } from '../api/search';
+
+const Benchmark = lazy(() => import('../BenchmarkPanel'));
 
 // =============================================================================
 // 세션 ID 헬퍼 — 탭 단위로 유지 (sessionStorage 기반)
@@ -809,6 +811,9 @@ export default function SearchPage() {
   const [facets,         setFacets]         = useState(null);
   const [loading,        setLoading]        = useState(false);
   const [error,          setError]          = useState(null);
+  const [opened, setOpened] = useState(false);
+  const [benchmarkMode, setBenchmarkMode] = useState(false);
+  const [benchmarkBusy, setBenchmarkBusy] = useState(false);
   const [tuning, setTuning] = useState(defaults);
   const [experiment, setExperiment] = useState(null);
   const [analyticsWarning, setAnalyticsWarning] = useState(false);
@@ -936,7 +941,20 @@ export default function SearchPage() {
         </div>
 
         {/* ── 레이아웃: 검색 영역 + 사이드바 ── */}
-        <div className="flex gap-6 items-start">
+        <div className="flex justify-center mb-5 gap-1" role="group" aria-label="실험 모드">
+          {['검색 실험','일괄 벤치마크'].map((label,i) => (
+            <button key={label} aria-pressed={benchmarkMode===Boolean(i)} disabled={loading || benchmarkBusy}
+              className={'rounded-lg px-4 py-3 text-sm font-semibold '+(benchmarkMode===Boolean(i)
+                ? 'bg-blue-700 text-white' : 'bg-white border text-slate-700 hover:bg-blue-50')}
+              onClick={()=>{ if (i) setOpened(true); setBenchmarkMode(Boolean(i)); }}>{label}</button>
+          ))}
+        </div>
+        <div hidden={!benchmarkMode} data-testid="benchmark">
+          {opened && <Suspense fallback={<p role="status">평가 설정을 불러오는 중…</p>}>
+            <Benchmark tuning={tuning} setTuning={setTuning} busy={benchmarkBusy} setBusy={setBenchmarkBusy}/>
+          </Suspense>}
+        </div>
+        <div className={benchmarkMode ? 'hidden' : 'flex gap-6 items-start'}>
 
           {/* ── 왼쪽: 검색폼 + 결과 ── */}
           <div className="flex-1 min-w-0">

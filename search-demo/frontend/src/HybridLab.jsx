@@ -8,7 +8,7 @@ const presets = [
   ['의미 중심', { weights: [0.5, 1, 2] }],
   ['Linear', { fusion: 'linear' }],
 ];
-const button = 'px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-blue-50 disabled:opacity-50';
+const button = 'px-3 py-2.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-blue-50 disabled:opacity-50';
 const input = 'rounded-md bg-slate-50 border border-slate-200 p-1.5 text-sm w-full mt-1 text-slate-900';
 
 function summary(s) {
@@ -17,7 +17,7 @@ function summary(s) {
     s.rerank ? '재정렬 ON' : '재정렬 OFF'].join(' · ');
 }
 
-export function HybridControls({ settings: s, change, disabled }) {
+export function HybridControls({ settings: s, change, disabled, benchmark = false }) {
   const [open, setOpen] = useState(false);
   const update = patch => change({ ...s, ...patch });
   return <section className="mb-4 rounded-xl border border-blue-200 bg-white text-slate-700 shadow-sm">
@@ -64,7 +64,7 @@ export function HybridControls({ settings: s, change, disabled }) {
           <p className="text-slate-600 leading-5 mt-2">{s.rerank ? '후보가 같으면 가중치를 바꿔도 재정렬 후 순위가 같을 수 있습니다.' : '결합 점수만으로 정렬합니다. 의미 검색 임베딩은 실행됩니다.'}</p>
         </div>
       </div>
-      <p className="text-xs text-blue-700 mt-3">설정은 다음 검색부터 적용됩니다. 첫 결과 A를 만든 뒤 같은 검색어로 다시 검색하면 B와 비교합니다.</p>
+      <p className="text-xs text-blue-700 mt-3">{benchmark ? '설정은 검색 실험과 공유하며 다음 벤치마크의 Hybrid에만 적용됩니다.' : '설정은 다음 검색부터 적용됩니다. 첫 결과 A를 만든 뒤 같은 검색어로 다시 검색하면 B와 비교합니다.'}</p>
     </fieldset>}
   </section>;
 }

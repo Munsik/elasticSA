@@ -103,6 +103,8 @@ Seeding is CLI-only. The old `POST /api/seed` endpoint has been removed. Supply 
 
 **Hybrid lab** — open 하이브리드 실험실 in Hybrid or 3-way view. Adjust title, body and semantic weights, RRF k or min-max Linear fusion, branch depth, the candidate window and optional reranking. Defaults remain 100 per branch, RRF k=60 and reranking up to 50 rows. Repeat the same query to compare against the first run. Grade all pooled document IDs 0–2 for nDCG@10 (5 in 3-way). This measures only those results. Time is one backend ES|QL request. JSON exports include query text, settings, ES|QL, IDs and ratings, without bodies. Reloading clears the experiment. Check advanced FUSE support on your cluster. [API example](search-demo/README.md#하이브리드-실험실)
 
+**Batch benchmark** — select 일괄 벤치마크 to compare BM25, Vector, fixed RRF and tuned Hybrid. Review the [sample judgments](search-demo/frontend/public/benchmark.ko.json) against indexed titles first. Defaults issue 20 sequential searches and may incur inference charges. Inspect paired nDCG, MRR, Recall and browser p50/p95, then export JSON containing queries and titles. [Instructions in Korean](search-demo/README.md#일괄-벤치마크)
+
 [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 Search modes in the UI: Lexical, Vector, Hybrid, and **3-way compare**. The header also has APM error-simulation buttons for Observability demos.

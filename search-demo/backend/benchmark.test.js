@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { defaults } from '../frontend/src/experiment.js';
+import { validateSuite, strategies, plan, score, execute, summarize } from '../frontend/src/benchmark.js';
+
+const read = path=>readFileSync(new URL(path,import.meta.url),'utf8');
+const suite = validateSuite(JSON.parse(read('../frontend/public/benchmark.ko.json')));
+const methods = strategies(defaults);
+const config = {suite,methods,k:10,repeats:1};
+test('all sample judgments match seed title templates',()=>{
+  const source = read('seed-data.js');
+  for (const entry of suite) for (const {title} of entry.relevant) assert.ok(source.includes("'"+title+"'"),title);
+});
+test('reject ambiguous judgments and invalid datasets',()=>{
+  for (const data of [[],null,[suite[0],suite[0]],[{query:'q',relevant:[]}],
+    [{query:'q',relevant:[{title:'t',grade:3}]}],[{query:'q',relevant:[...suite[0].relevant,...suite[0].relevant]}]])
+    assert.throws(()=>validateSuite(data));
+});
+test('graded nDCG and first relevant rank, recall includes missed labels',()=>{
+  const labels=[{title:'a',grade:2},{title:'b',grade:1}];
+  assert.deepEqual(score(labels,['a','b'],10),{ndcg:1,rr:1,recall:1});
+  assert.deepEqual(score(labels,[],5),{ndcg:0,rr:0,recall:0});
+  const s=score(labels,['x','a','a','b'],3);
+  assert.equal(s.rr,.5);
+  assert.equal(s.recall,.5);
+  assert.ok(Math.abs(s.ndcg - 3/Math.log2(3)/(3+1/Math.log2(3)))<1e-10);
+});
+test('rotate first strategy, send tuning only for hybrid',()=>{
+  const q=plan(suite,methods,2);
+  assert.equal(q.length,40);
+  assert.equal(q[4].method.name,'Vector');
+  assert.equal(q[20].method.name,'Vector');
+  assert.equal(methods[2].tuning.rerank,false);
+  assert.equal(methods[3].tuning.rerank,true);
+});
+test('failure excludes a whole matched trial, not zero-hit searches',async()=>{
+  let n=0;
+  const result=await execute(config,async()=>{if (++n===1) throw Error('private');return {hits:[]};},new AbortController().signal);
+  assert.equal(result.samples.length,20);
+  assert.equal(summarize(result)[0].failed,1);
+  assert.ok(summarize(result).every(x=>x.n===4 && x.ndcg===0));
+  assert.ok(!JSON.stringify(result).includes('private'));
+});
+test('stop leaves completed samples and does not schedule new work',async()=>{
+  const controller=new AbortController();
+  const result=await execute(config,async()=>({hits:[]}),controller.signal,()=>controller.abort());
+  assert.equal(result.samples.length,1);
+  assert.equal(result.stopped,true);
+  assert.equal(summarize(result)[0].mrr,null);
+});
+test('nearest-rank percentiles',()=>{
+  const samples=Array.from({length:20},(_,i)=>({index:i,round:0,name:'a',ms:i+1,rr:1,ndcg:1,recall:1}));
+  const [r]=summarize({samples,methods:[{name:'a'}]});
+  assert.equal(r.p50,10);
+  assert.equal(r.p95,19);
+});

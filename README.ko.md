@@ -103,6 +103,8 @@ node seed-data.js --count=1000
 
 **하이브리드 실험실**에서 제목·본문·의미 검색 가중치와 RRF / Linear, 분기 및 재정렬 후보 수를 조정하세요. 기본값은 분기별 100건, RRF(k=60), 상위 50건 재정렬입니다. 같은 검색어를 다시 실행하면 첫 결과와 순위 변화를 비교할 수 있습니다. 문서별 관련성을 평가하면 두 결과의 합집합 기준 nDCG가 표시됩니다. JSON에는 검색어와 문서 ID가 포함됩니다. [사용법](search-demo/README.md#하이브리드-실험실)
 
+**[일괄 벤치마크](search-demo/README.md#일괄-벤치마크)**에서 BM25, Vector, 기본 RRF, 조정한 Hybrid의 nDCG·MRR·Recall과 왕복 시간 p50·p95를 비교합니다. 예제의 정답 제목이 색인에 있는지 먼저 확인하세요. 기본 실행은 검색 20회이며 추론 비용이 발생할 수 있습니다.
+
 [FUSE](https://www.elastic.co/docs/reference/query-languages/esql/commands/fuse) · [RERANK](https://www.elastic.co/docs/reference/query-languages/esql/commands/rerank) · [Agent Builder SSE](https://www.elastic.co/docs/api/kibana/operation/operation-post-agent-builder-converse-async)
 
 UI 검색 모드: Lexical, Vector, Hybrid, **3-way 비교**. 헤더의 APM 에러 시뮬레이션 버튼으로 Observability 시연이 가능합니다.
