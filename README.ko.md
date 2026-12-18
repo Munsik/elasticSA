@@ -5,6 +5,8 @@
 **같은 데이터에서 lexical, vector, hybrid 검색 결과를 나란히 비교하고, 요청 하나가 브라우저에서
 Elasticsearch까지 가는 과정을 APM으로 따라갑니다.**
 
+[Engineering Notes](https://munsik.github.io/engineering-notes/) · [RAG 검색 계층 설계](https://munsik.github.io/engineering-notes/search/06-retrieval-layer/) · [워크숍](https://munsik.github.io/engineering-notes/workshops/#search-lab)
+
 ## 해결하려는 문제
 
 RAG와 검색 프로젝트에서 시간이 가장 많이 드는 곳은 모델보다 retrieval입니다. 어떻게 chunking할지,

@@ -5,6 +5,8 @@ English · [한국어](README.ko.md)
 **See lexical, vector and hybrid search side by side on the same corpus, then follow one request from
 the browser to Elasticsearch in APM.**
 
+[Engineering Notes](https://munsik.github.io/engineering-notes/en/) · [Design the retrieval layer](https://munsik.github.io/engineering-notes/en/search/06-retrieval-layer/) · [Workshops](https://munsik.github.io/engineering-notes/en/workshops/#search-lab)
+
 ## The problem
 
 Most RAG and search projects spend their time on retrieval, not on the model: how to chunk, how to
