@@ -1,6 +1,6 @@
-# es-hybrid-search-lab: Elasticsearch 9.x 검색 데모와 실습
+[English](README.md) · **한국어**
 
-[English](README.md) · 한국어
+# es-hybrid-search-lab: Elasticsearch 9.x 검색 데모와 실습
 
 **같은 데이터에서 lexical, vector, hybrid 검색 결과를 나란히 비교하고, 요청 하나가 브라우저에서
 Elasticsearch까지 가는 과정을 APM으로 따라갑니다.**
@@ -108,13 +108,15 @@ node seed-data.js --count=1000
 
 오프라인 테스트 · `node --test *.test.js`
 
-시딩은 CLI로만 지원합니다. `POST /api/seed`는 제거했습니다. `ES_SEED_API_KEY`와 `ES_ANALYTICS_API_KEY`를 별도로 설정할 수 있습니다. 비교 검색의 세 이벤트는 한 번의 Bulk 요청으로 전송됩니다. 초기 월별 인덱스 확인은 별도입니다. [권한 및 템플릿 설정](search-demo/README.md#api-키-분리와-이벤트-수집)을 참고하세요.
+데이터 적재는 CLI에서만 지원합니다. `POST /api/seed`는 제거했습니다. CLI에는 `ES_SEED_API_KEY`, 백엔드에는 `ES_ANALYTICS_API_KEY`를 지정하세요. 생략하면 각각 `ES_API_KEY`를 사용합니다. 비교 검색은 월별 인덱스를 처음 확인한 뒤 세 이벤트를 한 번의 Bulk 요청으로 보냅니다.
 
-**하이브리드 실험실**에서 제목·본문·의미 검색 가중치와 RRF / Linear, 분기 및 재정렬 후보 수를 조정하세요. 기본값은 분기별 100건, RRF(k=60), 상위 50건 재정렬입니다. 같은 검색어를 다시 실행하면 첫 결과와 순위 변화를 비교할 수 있습니다. 문서별 관련성을 평가하면 두 결과의 합집합 기준 nDCG가 표시됩니다. JSON에는 검색어와 문서 ID가 포함됩니다. [사용법](search-demo/README.md#하이브리드-실험실)
+분석 키에는 `rws-search-events-*`의 `view_index_metadata`, `create_index`, `create_doc` 권한이 필요합니다. 확인 절차를 생략하려면 관리자가 `PUT /_index_template/rws-search-events?create=true`로 [템플릿](search-demo/backend/analytics-template.json)을 먼저 설치한 뒤 `ANALYTICS_TEMPLATE_READY=true`를 설정하세요. 이 경우 `create_doc`이 필요하며 자동 생성에는 `auto_configure`도 필요합니다. 기록에 실패하면 경고를 표시하고 검색은 계속합니다. 이벤트 문서와 APM에 검색어가 남을 수 있으니 가상 데이터를 사용하세요. [권한 및 템플릿 설정](search-demo/README.md#api-키-분리와-이벤트-수집)
 
-**[일괄 벤치마크](search-demo/README.md#일괄-벤치마크)**에서 BM25, Vector, 기본 RRF, 조정한 Hybrid의 nDCG·MRR·Recall과 왕복 시간 p50·p95를 비교합니다. 예제의 정답 제목이 색인에 있는지 먼저 확인하세요. 기본 실행은 검색 20회이며 추론 비용이 발생할 수 있습니다.
+**하이브리드 실험실**에서 제목·본문·의미 검색 가중치와 RRF / Linear, 분기 및 재정렬 후보 수를 조정하세요. 기본값은 분기별 100건, RRF(k=60), 상위 50건 재정렬입니다. 같은 검색어를 다시 실행하면 첫 결과와 순위 변화를 비교할 수 있습니다. 두 결과에 등장한 모든 문서에 관련성 점수(0~2)를 매기면 이 문서 집합 기준으로 nDCG@10을 계산합니다. 세 가지 방식을 비교할 때는 상위 5건을 봅니다. 시간은 백엔드의 ES|QL 요청 한 건 기준입니다. JSON에는 검색어, 설정, 쿼리, 문서 ID와 점수가 포함되고 본문은 빠집니다. 새로고침하면 기록이 사라집니다. 클러스터에서 고급 FUSE 옵션을 지원하는지 확인하세요. [사용법](search-demo/README.md#하이브리드-실험실)
 
-**[자동 탐색과 실험 이력](search-demo/README.md#자동-탐색과-실험-이력)**에서 가중치와 후보 수 조합을 비교합니다. nDCG와 p95 그래프, 최근 5건의 변화량을 확인하고 별도 질문으로 재검증하세요. `search-demo/backend/`에서 `node benchmark.mjs --sweep`으로 실행량을 미리 확인할 수 있습니다.
+**[일괄 벤치마크](search-demo/README.md#일괄-벤치마크)**에서 BM25, Vector, 기본 RRF, 조정한 Hybrid의 nDCG·MRR·Recall과 왕복 시간 p50·p95를 비교합니다. [평가 예제](search-demo/frontend/public/benchmark.ko.json)의 정답 제목이 색인에 있는지 먼저 확인하세요. 기본 실행은 검색 20회이며 추론 비용이 발생할 수 있습니다. 결과 JSON에는 검색어와 문서 제목이 들어 있습니다.
+
+**[자동 탐색과 실험 이력](search-demo/README.md#자동-탐색과-실험-이력)**에서 가중치와 후보 수 조합 6~7개를 비교합니다. 필요하면 p95 상한을 지정하세요. nDCG와 p95 그래프, 최근 5건의 변화량을 확인하고 별도 질문으로 재검증하세요. `search-demo/backend/`에서 `node benchmark.mjs --sweep`으로 실행량을 미리 확인할 수 있습니다. 로컬 백엔드로 실제 검색 요청을 보낼 때만 `--run`을 추가하세요.
 
 **[고객 데모 진행 순서](search-demo/README.md#고객-데모-진행-순서)**에서 한·영 전환, 검색 경로, 순위 변화, 비용 산점도 및 전체 화면 발표 방법을 확인하세요.
 
